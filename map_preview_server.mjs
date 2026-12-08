@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { generateCourse } from './generate_course.mjs';
 
 const generator = process.argv[2]
   ? pathToFileURL(join(resolve(process.argv[2]), 'map_generation', 'exportMap.js'))
@@ -11,7 +12,8 @@ const { exportMap } = await import(generator.href).catch(error => {
 });
 const csvPath = fileURLToPath(new URL('./tmp_files/boulders.csv', import.meta.url));
 const metadataPath = fileURLToPath(new URL('./tmp_files/boulders_metadata.json', import.meta.url));
-const html = readFileSync(new URL('./map_preview.html', import.meta.url));
+const htmlPath = new URL('./map_preview.html', import.meta.url);
+const previewModules = new Set(['/place_anchor_leg.mjs', '/course_parameters.mjs']);
 
 function send(response, status, type, body) {
   response.writeHead(status, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -20,11 +22,17 @@ function send(response, status, type, body) {
 
 createServer((request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
-  if (request.method === 'GET' && ['/', '/map_preview.html'].includes(url.pathname)) {
-    send(response, 200, 'text/html', html);
+  const isHtml = ['/', '/map_preview.html'].includes(url.pathname);
+  if (request.method === 'GET' && (isHtml || previewModules.has(url.pathname))) {
+    try {
+      const path = isHtml ? htmlPath : new URL('.' + url.pathname, import.meta.url);
+      send(response, 200, isHtml ? 'text/html' : 'text/javascript', readFileSync(path));
+    } catch (error) {
+      send(response, 500, 'text/plain', error.message);
+    }
     return;
   }
-  if (request.method !== 'POST' || url.pathname !== '/generate') {
+  if (request.method !== 'POST' || !['/generate', '/generate-course'].includes(url.pathname)) {
     send(response, 404, 'text/plain', 'Not found');
     return;
   }
@@ -36,6 +44,10 @@ createServer((request, response) => {
   }
 
   try {
+    if (url.pathname === '/generate-course') {
+      send(response, 200, 'application/json', JSON.stringify(generateCourse(seed)));
+      return;
+    }
     exportMap(seed, csvPath, metadataPath);
     const csv = readFileSync(csvPath, 'utf8');
     const metadata = JSON.parse(readFileSync(metadataPath, 'utf8'));

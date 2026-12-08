@@ -9,6 +9,7 @@
     main { max-width: 760px; margin: auto; padding: 1.25rem; }
     h1 { margin: 0 0 1rem; font-size: 1.5rem; }
     form, label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    form + form { margin-top: .5rem; }
     input, button { font: inherit; padding: .45rem .65rem; }
     input { width: 8rem; }
     canvas { display: block; width: 100%; height: auto; background: #e3e8df; border-radius: .5rem; }
@@ -17,32 +18,42 @@
 <body>
   <main>
     <h1>CourseSetter1 map preview</h1>
-    <form>
-      <label>Seed <input id="seed" type="number" min="1" max="4294967295" step="1" value="1" required></label>
+    <form id="map-controls" aria-label="Map controls">
+      <label>Map seed <input id="seed" type="number" min="1" max="4294967295" step="1" value="1" required></label>
       <button type="submit">Generate map</button>
       <button id="next" type="button">Next map</button>
     </form>
+    <form id="course-controls" aria-label="Course controls">
+      <label>Course seed <input id="course-seed" type="number" min="1" max="4294967295" step="1" value="1" required></label>
+      <button type="submit">Generate course</button>
+      <button id="next-course" type="button">Next Course</button>
+    </form>
+    <p id="course-result" role="status" hidden></p>
     <p id="status" role="status"></p>
     <canvas width="1200" height="1200" aria-label="Map of boulder locations, north up"></canvas>
   </main>
-  <script>
-    const form = document.querySelector('form');
+  <script type="module">
+    import { placeAnchorLeg } from './place_anchor_leg.mjs';
+
+    const form = document.querySelector('#map-controls');
     const seed = document.querySelector('#seed');
     const generate = form.querySelector('[type=submit]');
     const next = document.querySelector('#next');
     const status = document.querySelector('#status');
     const canvas = document.querySelector('canvas');
+    let displayedMap;
+    let displayedCourse;
 
     function updateNext() {
       next.disabled = generate.disabled || !seed.validity.valid || seed.valueAsNumber >= Number(seed.max);
     }
 
-    function drawMap(csv, bounds) {
-      const [header, ...rows] = csv.trimEnd().split(/\r?\n/);
-      if (header !== 'x,y') throw new Error('Unexpected boulder CSV header.');
+    function drawMap({ boulders, bounds }, preliminaryPositions, { first, second }) {
       const context = canvas.getContext('2d');
       const center = canvas.width / 2;
-      const scale = (center - 24) / bounds.radius;
+      const extent = Math.max(bounds.radius, ...preliminaryPositions.map(({ x, y }) =>
+        Math.max(Math.abs(x - bounds.center_x), Math.abs(y - bounds.center_y))));
+      const scale = (center - (preliminaryPositions.length ? 60 : 24)) / extent;
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.beginPath();
       context.arc(center, center, bounds.radius * scale, 0, 2 * Math.PI);
@@ -52,17 +63,122 @@
       context.stroke();
       context.fillStyle = '#23332a';
       const diameter = Math.max(2, 6 * scale);
-      for (const row of rows) {
-        const [x, y] = row.split(',').map(Number);
+      for (const { x, y } of boulders) {
         const pixelX = center + (x - bounds.center_x) * scale;
         const pixelY = center - (y - bounds.center_y) * scale;
         context.fillRect(pixelX - diameter / 2, pixelY - diameter / 2, diameter, diameter);
       }
-      return rows.length;
+
+      context.save();
+      context.globalAlpha = 0.7;
+      context.globalCompositeOperation = 'source-over';
+      context.lineCap = 'round';
+      context.lineJoin = 'round';
+      const courseColor = '#9b246d';
+      const courseStrokeMetres = 3.5;
+      const controlRingRadiusMetres = 30;
+      const connectorGapMetres = 10;
+      const courseStrokeWidth = courseStrokeMetres * scale;
+      function strokeCourseMark(width, color = courseColor) {
+        context.strokeStyle = color;
+        context.lineWidth = width;
+        context.stroke();
+      }
+
+      const cursorRadius = 100 * scale;
+      const cursorGapRadius = 70 * scale;
+      const cursorColor = '#63b6e5';
+      context.fillStyle = cursorColor;
+      context.font = 'bold 26px system-ui, sans-serif';
+      for (const { label, x, y } of preliminaryPositions) {
+        const pixelX = center + (x - bounds.center_x) * scale;
+        const pixelY = center - (y - bounds.center_y) * scale;
+        context.beginPath();
+        context.moveTo(pixelX - cursorRadius, pixelY);
+        context.lineTo(pixelX - cursorGapRadius, pixelY);
+        context.moveTo(pixelX + cursorGapRadius, pixelY);
+        context.lineTo(pixelX + cursorRadius, pixelY);
+        context.moveTo(pixelX, pixelY - cursorRadius);
+        context.lineTo(pixelX, pixelY - cursorGapRadius);
+        context.moveTo(pixelX, pixelY + cursorGapRadius);
+        context.lineTo(pixelX, pixelY + cursorRadius);
+        strokeCourseMark(4, cursorColor);
+        context.fillText(label, pixelX + cursorRadius + 8, pixelY - 8);
+      }
+
+      if (first && second) {
+        const dx = second.x - first.x;
+        const dy = second.y - first.y;
+        const length = Math.hypot(dx, dy);
+        // Account for the outer half of the ring stroke and the round line cap.
+        const inset = controlRingRadiusMetres + connectorGapMetres + courseStrokeMetres;
+        if (length > 2 * inset) {
+          const fraction = inset / length;
+          context.beginPath();
+          context.moveTo(center + (first.x + dx * fraction - bounds.center_x) * scale,
+            center - (first.y + dy * fraction - bounds.center_y) * scale);
+          context.lineTo(center + (second.x - dx * fraction - bounds.center_x) * scale,
+            center - (second.y - dy * fraction - bounds.center_y) * scale);
+          strokeCourseMark(courseStrokeWidth);
+        }
+      }
+      for (const point of [first, second]) {
+        if (!point) continue;
+        const pixelX = center + (point.x - bounds.center_x) * scale;
+        const pixelY = center - (point.y - bounds.center_y) * scale;
+        context.beginPath();
+        context.arc(pixelX, pixelY, controlRingRadiusMetres * scale, 0, 2 * Math.PI);
+        strokeCourseMark(courseStrokeWidth);
+      }
+      context.restore();
+
+      context.save();
+      context.translate(42, canvas.height - 42);
+      context.strokeStyle = '#23332a';
+      context.lineWidth = 3;
+      context.lineJoin = 'round';
+      context.beginPath();
+      context.moveTo(0, -56);
+      context.lineTo(0, 0);
+      context.lineTo(56, 0);
+      context.moveTo(-7, -47);
+      context.lineTo(0, -56);
+      context.lineTo(7, -47);
+      context.moveTo(47, -7);
+      context.lineTo(56, 0);
+      context.lineTo(47, 7);
+      context.stroke();
+      context.font = 'bold 24px system-ui, sans-serif';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText('x', 71, 0);
+      context.fillText('y', 0, -73);
+      context.restore();
+
     }
 
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
+    function renderPreview() {
+      const positions = displayedCourse?.anchorLegPreliminaryPositions ?? [];
+      const placement = displayedMap && displayedCourse
+        ? placeAnchorLeg(positions, displayedMap.boulders)
+        : {};
+      if (displayedMap) drawMap(displayedMap, positions, placement);
+      if (!displayedCourse) return;
+
+      const { anchorLegLength, anchorLegAngle } = displayedCourse;
+      courseResult.textContent = 'anchorLegLength = ' + anchorLegLength.toFixed(2) +
+        ' m · anchorLegAngle = ' + anchorLegAngle.toFixed(6) + ' rad';
+      if (!displayedMap) return;
+      const { first, second } = placement;
+      if (second) {
+        const length = Math.hypot(second.x - first.x, second.y - first.y);
+        courseResult.textContent += ' · Placed leg: ' + length.toFixed(2) + ' m';
+      } else {
+        courseResult.textContent += first ? ' · No eligible boulder for B' : ' · No boulders for A';
+      }
+    }
+
+    async function generateMap() {
       if (generate.disabled) return;
       seed.disabled = generate.disabled = true;
       updateNext();
@@ -75,14 +191,28 @@
         const response = await fetch('/generate?seed=' + requestedSeed, { method: 'POST' });
         if (!response.ok) throw new Error(await response.text());
         const { csv, metadata } = await response.json();
-        const count = drawMap(csv, metadata.bounds);
+        const [header, ...rows] = csv.trimEnd().split(/\r?\n/);
+        if (header !== 'x,y') throw new Error('Unexpected boulder CSV header.');
+        const boulders = rows.map(row => {
+          const [x, y] = row.split(',').map(Number);
+          return { x, y };
+        });
+        displayedMap = { boulders, bounds: metadata.bounds };
+        renderPreview();
+        const count = boulders.length;
         status.textContent = 'Seed ' + requestedSeed + ' · ' + count.toLocaleString() + ' boulders';
+        return true;
       } catch (error) {
         status.textContent = 'Seed ' + requestedSeed + ' failed. ' + error.message;
       } finally {
         seed.disabled = generate.disabled = false;
         updateNext();
       }
+    }
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      generateMap();
     });
 
     seed.addEventListener('input', updateNext);
@@ -90,8 +220,49 @@
       seed.stepUp();
       form.requestSubmit();
     });
+
+    const courseForm = document.querySelector('#course-controls');
+    const courseSeed = document.querySelector('#course-seed');
+    const generateCourseButton = courseForm.querySelector('[type=submit]');
+    const nextCourse = document.querySelector('#next-course');
+    const courseResult = document.querySelector('#course-result');
+
+    function updateNextCourse() {
+      nextCourse.disabled = generateCourseButton.disabled ||
+        !courseSeed.validity.valid || courseSeed.valueAsNumber >= Number(courseSeed.max);
+    }
+
+    courseForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (generateCourseButton.disabled) return;
+      const requestedSeed = courseSeed.valueAsNumber;
+      courseSeed.disabled = generateCourseButton.disabled = true;
+      updateNextCourse();
+      courseResult.hidden = false;
+      courseResult.textContent = 'Generating course…';
+      try {
+        const response = await fetch('/generate-course?seed=' + requestedSeed, { method: 'POST' });
+        if (!response.ok) throw new Error(await response.text());
+        displayedCourse = await response.json();
+        renderPreview();
+      } catch (error) {
+        courseResult.textContent = 'Course seed ' + requestedSeed + ' failed. ' + error.message;
+      } finally {
+        courseSeed.disabled = generateCourseButton.disabled = false;
+        updateNextCourse();
+      }
+    });
+
+    courseSeed.addEventListener('input', updateNextCourse);
+    nextCourse.addEventListener('click', () => {
+      courseSeed.stepUp();
+      courseForm.requestSubmit();
+    });
+    updateNextCourse();
     updateNext();
-    form.requestSubmit();
+    generateMap().then(mapGenerated => {
+      if (mapGenerated) courseForm.requestSubmit();
+    });
   </script>
 </body>
 </html>
