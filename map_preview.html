@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CourseSetter1 map preview</title>
+  <style>
+    body { margin: 0; background: #edf0e9; color: #23332a; font: 1rem system-ui, sans-serif; }
+    main { max-width: 760px; margin: auto; padding: 1.25rem; }
+    h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+    form, label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    input, button { font: inherit; padding: .45rem .65rem; }
+    input { width: 8rem; }
+    canvas { display: block; width: 100%; height: auto; background: #e3e8df; border-radius: .5rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>CourseSetter1 map preview</h1>
+    <form>
+      <label>Seed <input id="seed" type="number" min="1" max="4294967295" step="1" value="1" required></label>
+      <button type="submit">Generate map</button>
+      <button id="next" type="button">Next map</button>
+    </form>
+    <p id="status" role="status"></p>
+    <canvas width="1200" height="1200" aria-label="Map of boulder locations, north up"></canvas>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const seed = document.querySelector('#seed');
+    const generate = form.querySelector('[type=submit]');
+    const next = document.querySelector('#next');
+    const status = document.querySelector('#status');
+    const canvas = document.querySelector('canvas');
+
+    function updateNext() {
+      next.disabled = generate.disabled || !seed.validity.valid || seed.valueAsNumber >= Number(seed.max);
+    }
+
+    function drawMap(csv, bounds) {
+      const [header, ...rows] = csv.trimEnd().split(/\r?\n/);
+      if (header !== 'x,y') throw new Error('Unexpected boulder CSV header.');
+      const context = canvas.getContext('2d');
+      const center = canvas.width / 2;
+      const scale = (center - 24) / bounds.radius;
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.beginPath();
+      context.arc(center, center, bounds.radius * scale, 0, 2 * Math.PI);
+      context.fillStyle = '#fff';
+      context.fill();
+      context.strokeStyle = '#647d6c';
+      context.stroke();
+      context.fillStyle = '#23332a';
+      const diameter = Math.max(2, 6 * scale);
+      for (const row of rows) {
+        const [x, y] = row.split(',').map(Number);
+        const pixelX = center + (x - bounds.center_x) * scale;
+        const pixelY = center - (y - bounds.center_y) * scale;
+        context.fillRect(pixelX - diameter / 2, pixelY - diameter / 2, diameter, diameter);
+      }
+      return rows.length;
+    }
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (generate.disabled) return;
+      seed.disabled = generate.disabled = true;
+      updateNext();
+      const requestedSeed = seed.valueAsNumber;
+      status.textContent = 'Generating map…';
+      try {
+        if (location.protocol === 'file:') {
+          throw new Error('Run node map_preview_server.mjs and open http://127.0.0.1:4174.');
+        }
+        const response = await fetch('/generate?seed=' + requestedSeed, { method: 'POST' });
+        if (!response.ok) throw new Error(await response.text());
+        const { csv, metadata } = await response.json();
+        const count = drawMap(csv, metadata.bounds);
+        status.textContent = 'Seed ' + requestedSeed + ' · ' + count.toLocaleString() + ' boulders';
+      } catch (error) {
+        status.textContent = 'Seed ' + requestedSeed + ' failed. ' + error.message;
+      } finally {
+        seed.disabled = generate.disabled = false;
+        updateNext();
+      }
+    });
+
+    seed.addEventListener('input', updateNext);
+    next.addEventListener('click', () => {
+      seed.stepUp();
+      form.requestSubmit();
+    });
+    updateNext();
+    form.requestSubmit();
+  </script>
+</body>
+</html>
