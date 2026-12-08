@@ -34,6 +34,7 @@
   </main>
   <script type="module">
     import { placeAnchorLeg } from './place_anchor_leg.mjs';
+    import { courseParameters } from './course_parameters.mjs';
 
     const form = document.querySelector('#map-controls');
     const seed = document.querySelector('#seed');
@@ -48,7 +49,7 @@
       next.disabled = generate.disabled || !seed.validity.valid || seed.valueAsNumber >= Number(seed.max);
     }
 
-    function drawMap({ boulders, bounds }, preliminaryPositions, { first, second }) {
+    function drawMap({ boulders, bounds }, preliminaryPositions, { first, second }, nbControlsBefAnchor) {
       const context = canvas.getContext('2d');
       const center = canvas.width / 2;
       const extent = Math.max(bounds.radius, ...preliminaryPositions.map(({ x, y }) =>
@@ -61,6 +62,14 @@
       context.fill();
       context.strokeStyle = '#647d6c';
       context.stroke();
+      const lightBlue = '#63b6e5';
+      const marginRadius = bounds.radius - courseParameters.mapMarginMetres;
+      if (marginRadius > 0) {
+        context.beginPath();
+        context.arc(center, center, marginRadius * scale, 0, 2 * Math.PI);
+        context.strokeStyle = lightBlue;
+        context.stroke();
+      }
       context.fillStyle = '#23332a';
       const diameter = Math.max(2, 6 * scale);
       for (const { x, y } of boulders) {
@@ -87,7 +96,7 @@
 
       const cursorRadius = 100 * scale;
       const cursorGapRadius = 70 * scale;
-      const cursorColor = '#63b6e5';
+      const cursorColor = lightBlue;
       context.fillStyle = cursorColor;
       context.font = 'bold 26px system-ui, sans-serif';
       for (const { label, x, y } of preliminaryPositions) {
@@ -122,13 +131,17 @@
           strokeCourseMark(courseStrokeWidth);
         }
       }
-      for (const point of [first, second]) {
+      const controlRingRadius = controlRingRadiusMetres * scale;
+      context.fillStyle = courseColor;
+      for (const [index, point] of [first, second].entries()) {
         if (!point) continue;
         const pixelX = center + (point.x - bounds.center_x) * scale;
         const pixelY = center - (point.y - bounds.center_y) * scale;
         context.beginPath();
-        context.arc(pixelX, pixelY, controlRingRadiusMetres * scale, 0, 2 * Math.PI);
+        context.arc(pixelX, pixelY, controlRingRadius, 0, 2 * Math.PI);
         strokeCourseMark(courseStrokeWidth);
+        context.fillText(String(nbControlsBefAnchor + index + 1),
+          pixelX + controlRingRadius + 6, pixelY - controlRingRadius - 6);
       }
       context.restore();
 
@@ -162,12 +175,13 @@
       const placement = displayedMap && displayedCourse
         ? placeAnchorLeg(positions, displayedMap.boulders)
         : {};
-      if (displayedMap) drawMap(displayedMap, positions, placement);
+      if (displayedMap) drawMap(displayedMap, positions, placement, displayedCourse?.nbControlsBefAnchor);
       if (!displayedCourse) return;
 
-      const { anchorLegLength, anchorLegAngle } = displayedCourse;
+      const { anchorLegLength, anchorLegAngle, nbControls, nbControlsBefAnchor } = displayedCourse;
       courseResult.textContent = 'anchorLegLength = ' + anchorLegLength.toFixed(2) +
-        ' m · anchorLegAngle = ' + anchorLegAngle.toFixed(6) + ' rad';
+        ' m · anchorLegAngle = ' + anchorLegAngle.toFixed(6) + ' rad · nbControls = ' + nbControls +
+        ' · nbControlsBefAnchor = ' + nbControlsBefAnchor;
       if (!displayedMap) return;
       const { first, second } = placement;
       if (second) {

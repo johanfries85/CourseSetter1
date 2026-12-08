@@ -20,5 +20,13 @@ export function generateCourse(seed) {
     { label: 'A', x, y },
     { label: 'B', x: -x, y: -y },
   ];
-  return { anchorLegLength, anchorLegAngle, anchorLegPreliminaryPositions };
+  const { minNbControls, maxNbControls, minNbControlsBefAnchor, minNbControlsAftAnchor } = courseParameters;
+  const nbControls = minNbControls + Math.floor(random() * (maxNbControls - minNbControls + 1));
+  const maxNbControlsBefAnchor = nbControls - 2 - minNbControlsAftAnchor;
+  if (maxNbControlsBefAnchor < minNbControlsBefAnchor) {
+    throw new RangeError('The drawn control count cannot fit the anchor controls and both minimums.');
+  }
+  const nbControlsBefAnchor = minNbControlsBefAnchor +
+    Math.floor(random() * (maxNbControlsBefAnchor - minNbControlsBefAnchor + 1));
+  return { anchorLegLength, anchorLegAngle, anchorLegPreliminaryPositions, nbControls, nbControlsBefAnchor };
 }
