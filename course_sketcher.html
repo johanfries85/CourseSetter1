@@ -11,6 +11,7 @@
     h1 { margin: 0 0 24px; font-size: clamp(1.7rem, 4vw, 2.5rem); }
     .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; }
     .panel { background: #fff; border: 1px solid #d5ddd3; border-radius: 12px; padding: 18px; }
+    .panel + .panel { margin-top: 16px; }
     .panel h2 { margin: 0 0 8px; font-size: 1.2rem; }
     .formula { margin: 0 0 18px; font-size: 1.2rem; }
     section, form { min-width: 0; }
@@ -21,6 +22,9 @@
     .parameter { margin-bottom: 18px; }
     .parameter label { display: flex; justify-content: space-between; gap: 8px; }
     .parameter input { width: 100%; margin: 8px 0 0; }
+    .seed-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 16px; }
+    .seed-fields label { display: grid; gap: 4px; }
+    .seed-fields input { width: 9rem; padding: .35rem .55rem; }
     output { font-variant-numeric: tabular-nums; }
     @media (max-width: 760px) { .workspace { grid-template-columns: 1fr; } }
   </style>
@@ -65,6 +69,16 @@
         <button type="reset">Reset</button>
       </form>
     </div>
+  </section>
+  <section class="panel" aria-labelledby="seed-batch-title">
+    <h2 id="seed-batch-title">Seed batch</h2>
+    <form id="seed-batch" class="seed-fields">
+      <label>Realization 1 <input type="number" step="1" value="1" required></label>
+      <label>Realization 2 <input type="number" step="1" value="2" required></label>
+      <label>Realization 3 <input type="number" step="1" value="3" required></label>
+      <button type="submit">Next</button>
+      <button type="reset">Reset</button>
+    </form>
   </section>
 </main>
 <script>
@@ -170,6 +184,30 @@
   form.addEventListener('input', update);
   form.addEventListener('reset', () => {
     requestAnimationFrame(update);
+  });
+  const seedBatch = document.querySelector('#seed-batch');
+  const seedFields = [...seedBatch.querySelectorAll('input')];
+  function clearSeedErrors() {
+    for (const field of seedFields) field.setCustomValidity('');
+  }
+  seedBatch.addEventListener('input', clearSeedErrors);
+  seedBatch.addEventListener('reset', clearSeedErrors);
+  seedBatch.addEventListener('submit', event => {
+    event.preventDefault();
+    const invalidSeed = seedFields.find(field => !Number.isSafeInteger(field.valueAsNumber));
+    if (invalidSeed) {
+      invalidSeed.setCustomValidity('Enter an integer within JavaScript’s safe integer range.');
+      invalidSeed.reportValidity();
+      return;
+    }
+    const maxSeed = Math.max(...seedFields.map(field => field.valueAsNumber));
+    if (!Number.isSafeInteger(maxSeed + seedFields.length)) {
+      const maxField = seedFields.find(field => field.valueAsNumber === maxSeed);
+      maxField.setCustomValidity('Use a smaller seed to advance the batch.');
+      maxField.reportValidity();
+      return;
+    }
+    for (const [index, field] of seedFields.entries()) field.valueAsNumber = maxSeed + index + 1;
   });
   new ResizeObserver(update).observe(canvas);
   update();
