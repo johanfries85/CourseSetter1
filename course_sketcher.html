@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lost &amp; Found · Leg-length explorer</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef0ea; color: #202e28; font: 1rem system-ui, sans-serif; }
+    main { max-width: 1120px; margin: auto; padding: clamp(16px, 4vw, 48px); }
+    h1 { margin: 0 0 24px; font-size: clamp(1.7rem, 4vw, 2.5rem); }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; }
+    .panel { background: #fff; border: 1px solid #d5ddd3; border-radius: 12px; padding: 18px; }
+    .panel h2 { margin: 0 0 8px; font-size: 1.2rem; }
+    .formula { margin: 0 0 18px; font-size: 1.2rem; }
+    section, form { min-width: 0; }
+    input, button { font: inherit; accent-color: #256553; }
+    button { padding: .35rem .55rem; background: #fff; border: 1px solid #aebdb4; border-radius: 5px; color: inherit; }
+    canvas { display: block; width: 100%; height: clamp(290px, 45vw, 430px); }
+    form h3 { font-size: 1.1rem; margin: 0 0 18px; }
+    .parameter { margin-bottom: 18px; }
+    .parameter label { display: flex; justify-content: space-between; gap: 8px; }
+    .parameter input { width: 100%; margin: 8px 0 0; }
+    output { font-variant-numeric: tabular-nums; }
+    @media (max-width: 760px) { .workspace { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Leg-length explorer</h1>
+  <section class="panel" aria-labelledby="density-title">
+    <h2 id="density-title">Non-conditioned non-normalized probability density:</h2>
+    <p class="formula"><math aria-label="f of x equals x to the power a times the sum of one minus x to the power b and c times one minus x to the power epsilon, for x from zero to one">
+      <mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo>
+      <msup><mi>x</mi><mi>a</mi></msup>
+      <mo>[</mo>
+      <msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>x</mi><mo>)</mo></mrow><mi>b</mi></msup>
+      <mo>+</mo><mi>c</mi>
+      <msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>x</mi><mo>)</mo></mrow><mi>ε</mi></msup>
+      <mo>]</mo><mo>,</mo><mspace width="0.5em"></mspace>
+      <mi>x</mi><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo>
+    </math></p>
+    <div class="workspace">
+      <section aria-label="Distribution plot">
+        <canvas id="plot" role="img" aria-label="Leg-length distribution from zero to one"></canvas>
+      </section>
+      <form id="parameters">
+        <h3>Parameters</h3>
+        <div class="parameter">
+          <label for="a">Initial rise (a) <output for="a"></output></label>
+          <input id="a" type="range" min="0.001" max="2" step="0.001" value="0.627">
+        </div>
+        <div class="parameter">
+          <label for="b">Peak decay (b) <output for="b"></output></label>
+          <input id="b" type="range" min="0.01" max="30" step="0.01" value="4.21">
+        </div>
+        <div class="parameter">
+          <label for="c">Tail amplitude (c) <output for="c"></output></label>
+          <input id="c" type="range" min="0" max="1" step="0.001" value="0.045">
+        </div>
+        <div class="parameter">
+          <label for="epsilon">Tail decay (ε) <output for="epsilon"></output></label>
+          <input id="epsilon" type="range" min="0.001" max="3" step="0.001" value="0.259">
+        </div>
+        <button type="reset">Reset</button>
+      </form>
+    </div>
+  </section>
+</main>
+<script>
+  const form = document.querySelector('#parameters');
+  const sliders = [...form.querySelectorAll('input')];
+  const canvas = document.querySelector('#plot');
+  const context = canvas.getContext('2d');
+
+  function distribution(a, b, c, epsilon) {
+    const peak = x => x ** a * (1 - x) ** b;
+    const tail = x => c * x ** a * (1 - x) ** epsilon;
+    const sum = x => peak(x) + tail(x);
+    const peakMode = a / (a + b);
+    const tailMode = a / (a + epsilon);
+    let mode = peakMode;
+    if (c > 0 && b !== epsilon) {
+      // All maxima lie between the component modes. Search in log-odds space
+      // to resolve peaks close to either endpoint, then refine each maximum.
+      const logOdds = x => Math.log(x / (1 - x));
+      const logistic = z => 1 / (1 + Math.exp(-z));
+      const low = logOdds(Math.min(peakMode, tailMode));
+      const high = logOdds(Math.max(peakMode, tailMode));
+      const derivativeSign = x => (1 - x) ** b * (a - (a + b) * x) +
+        c * (1 - x) ** epsilon * (a - (a + epsilon) * x);
+      let previous = Math.min(peakMode, tailMode);
+      for (let i = 1; i <= 1024; i++) {
+        const x = logistic(low + (high - low) * i / 1024);
+        if (derivativeSign(previous) > 0 && derivativeSign(x) <= 0) {
+          let left = previous;
+          let right = x;
+          for (let iteration = 0; iteration < 45; iteration++) {
+            const middle = (left + right) / 2;
+            if (derivativeSign(middle) > 0) left = middle;
+            else right = middle;
+          }
+          const candidate = (left + right) / 2;
+          if (sum(candidate) > sum(mode)) mode = candidate;
+        }
+        previous = x;
+      }
+      if (sum(tailMode) > sum(mode)) mode = tailMode;
+    }
+    return { sum, mode };
+  }
+
+  function draw(model) {
+    const { width, height } = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const left = 58, right = width - 18, top = 24, bottom = height - 52;
+    const maxY = model.sum(model.mode) * 1.08;
+    const pixelX = x => left + x * (right - left);
+    const pixelY = y => bottom - y / maxY * (bottom - top);
+
+    context.font = '12px system-ui, sans-serif';
+    context.fillStyle = '#34463e';
+    context.textAlign = 'right';
+    for (let i = 0; i <= 4; i++) {
+      const value = maxY * i / 4;
+      const y = pixelY(value);
+      context.strokeStyle = i === 0 ? '#75867e' : '#e1e8e3';
+      context.beginPath();
+      context.moveTo(left, y);
+      context.lineTo(right, y);
+      context.stroke();
+      context.fillText(Number(value.toPrecision(3)).toString(), left - 8, y + 4);
+    }
+    context.strokeStyle = '#75867e';
+    context.beginPath();
+    context.moveTo(left, top);
+    context.lineTo(left, bottom);
+    context.stroke();
+    context.textAlign = 'center';
+    for (let i = 0; i <= 5; i++) {
+      context.fillText((i / 5).toFixed(1), pixelX(i / 5), bottom + 19);
+    }
+    context.fillText('Normalized leg length, x', (left + right) / 2, height - 8);
+
+    const samples = [0, model.mode, 1];
+    for (let i = 1; i < 1000; i++) {
+      // Cluster points at the endpoints to preserve steep rises and drops.
+      samples.push((1 - Math.cos(Math.PI * i / 1000)) / 2);
+    }
+    samples.sort((a, b) => a - b);
+    context.strokeStyle = '#256553';
+    context.lineWidth = 2.5;
+    context.beginPath();
+    for (const x of samples) context.lineTo(pixelX(x), pixelY(model.sum(x)));
+    context.stroke();
+  }
+
+  function update() {
+    for (const slider of sliders) {
+      document.querySelector(`output[for="${slider.id}"]`).value =
+        slider.valueAsNumber.toFixed(slider.id === 'b' ? 2 : 3);
+    }
+    const model = distribution(...sliders.map(slider => slider.valueAsNumber));
+    draw(model);
+  }
+
+  form.addEventListener('input', update);
+  form.addEventListener('reset', () => {
+    requestAnimationFrame(update);
+  });
+  new ResizeObserver(update).observe(canvas);
+  update();
+</script>
+</body>
+</html>
