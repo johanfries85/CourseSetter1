@@ -18,6 +18,9 @@
     input, button { font: inherit; accent-color: #256553; }
     button { padding: .35rem .55rem; background: #fff; border: 1px solid #aebdb4; border-radius: 5px; color: inherit; }
     canvas { display: block; width: 100%; height: clamp(290px, 45vw, 430px); }
+    .curve-key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .85rem; }
+    .curve-key span::before { content: ''; display: inline-block; width: 16px; margin-right: 6px; vertical-align: middle; border-top: 3px solid var(--curve-color); }
+    .curve-note { margin: 6px 0 0; font-size: .85rem; }
     form h3 { font-size: 1.1rem; margin: 0 0 18px; }
     .parameter { margin-bottom: 18px; }
     .parameter label { display: flex; justify-content: space-between; gap: 8px; }
@@ -49,6 +52,8 @@
     <div class="workspace">
       <section aria-label="Distribution plot">
         <canvas id="plot" role="img" aria-label="Leg-length distribution from zero to one"></canvas>
+        <div class="curve-key" id="curve-key"></div>
+        <p class="curve-note">Each conditioned curve follows f from its 1300 m cutoff onward.</p>
       </section>
       <form id="parameters">
         <h3>Parameters</h3>
@@ -106,6 +111,31 @@
   const sliders = [...form.querySelectorAll('input')];
   const canvas = document.querySelector('#plot');
   const context = canvas.getContext('2d');
+  const baseCurveColor = '#256553';
+  const conditionedCurves = [
+    { nbControls: 6, color: '#315e9d' },
+    { nbControls: 7, color: '#a45b20' },
+    { nbControls: 8, color: '#863f85' },
+  ];
+
+  function densityMass(density, lower, upper) {
+    // Midpoint integration after a cosine change of variable clusters points
+    // near the endpoints, where the density can rise or fall steeply.
+    const steps = 2048;
+    const halfWidth = (upper - lower) / 2;
+    let mass = 0;
+    for (let i = 0; i < steps; i++) {
+      const angle = Math.PI * (i + 0.5) / steps;
+      const x = lower + halfWidth * (1 - Math.cos(angle));
+      mass += density(x) * Math.sin(angle);
+    }
+    return mass * halfWidth * Math.PI / steps;
+  }
+
+  function longestLegCutoff(nbControls) {
+    return (minLengthOfLongestLegMeters - minLegLength) /
+      (maxLegLengthMetresByNbControls[nbControls] - minLegLength);
+  }
 
   function distribution(a, b, c, epsilon) {
     const peak = x => x ** a * (1 - x) ** b;
@@ -189,11 +219,27 @@
       samples.push((1 - Math.cos(Math.PI * i / 1000)) / 2);
     }
     samples.sort((a, b) => a - b);
-    context.strokeStyle = '#256553';
-    context.lineWidth = 2.5;
-    context.beginPath();
-    for (const x of samples) context.lineTo(pixelX(x), pixelY(model.sum(x)));
-    context.stroke();
+    function strokeCurve(xs, factor, color) {
+      context.strokeStyle = color;
+      context.lineWidth = 2.5;
+      context.beginPath();
+      for (const x of xs) context.lineTo(pixelX(x), pixelY(model.sum(x) * factor));
+      context.stroke();
+    }
+    const totalMass = densityMass(model.sum, 0, 1);
+    for (const { nbControls, color } of conditionedCurves) {
+      const cutoff = longestLegCutoff(nbControls);
+      const longLegProbability = Math.min(1, densityMass(model.sum, cutoff, 1) / totalMass);
+      // A short leg requires at least one of the other nbControls - 2 legs to qualify.
+      const factor = -Math.expm1((nbControls - 2) * Math.log1p(-longLegProbability));
+      strokeCurve([...samples.filter(x => x < cutoff), cutoff], factor, color);
+      // Above the cutoff this curve coincides with the base curve.
+      context.fillStyle = color;
+      context.beginPath();
+      context.arc(pixelX(cutoff), pixelY(model.sum(cutoff)), 3.5, 0, 2 * Math.PI);
+      context.fill();
+    }
+    strokeCurve(samples, 1, baseCurveColor);
   }
 
   function update() {
@@ -251,7 +297,7 @@
     const nbControls = minNbControls + randomInteger(next, maxNbControls - minNbControls + 1);
     const nbLegs = nbControls - 1;
     const span = maxLegLengthMetresByNbControls[nbControls] - minLegLength;
-    const cutoff = (minLengthOfLongestLegMeters - minLegLength) / span;
+    const cutoff = longestLegCutoff(nbControls);
     const unit = () => Number(next() >> 11n) / 2 ** 53;
     function sample(lower) {
       const ceiling = model.envelope(lower, 1);
@@ -328,6 +374,16 @@
     for (const [index, field] of seedFields.entries()) field.valueAsNumber = maxSeed + index + 1;
     updateRealizations();
   });
+  const curveKey = document.querySelector('#curve-key');
+  for (const { label, color } of [
+    { label: 'Unconditioned f', color: baseCurveColor },
+    ...conditionedCurves.map(({ nbControls, color }) => ({ label: nbControls + ' controls', color })),
+  ]) {
+    const key = document.createElement('span');
+    key.textContent = label;
+    key.style.setProperty('--curve-color', color);
+    curveKey.append(key);
+  }
   new ResizeObserver(() => draw(currentDistribution())).observe(canvas);
   update();
 </script>
