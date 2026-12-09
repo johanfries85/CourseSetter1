@@ -80,6 +80,18 @@
       <button type="reset">Reset</button>
     </form>
   </section>
+  <section class="panel realization" aria-labelledby="realization-1">
+    <h2 id="realization-1">Realization 1</h2>
+    <label>nbControls: <output aria-live="polite"></output></label>
+  </section>
+  <section class="panel realization" aria-labelledby="realization-2">
+    <h2 id="realization-2">Realization 2</h2>
+    <label>nbControls: <output aria-live="polite"></output></label>
+  </section>
+  <section class="panel realization" aria-labelledby="realization-3">
+    <h2 id="realization-3">Realization 3</h2>
+    <label>nbControls: <output aria-live="polite"></output></label>
+  </section>
 </main>
 <script>
   const form = document.querySelector('#parameters');
@@ -187,11 +199,44 @@
   });
   const seedBatch = document.querySelector('#seed-batch');
   const seedFields = [...seedBatch.querySelectorAll('input')];
+  const controlCounts = [...document.querySelectorAll('.realization output')];
+  const minNbControls = 6;
+  const maxNbControls = 8;
+
+  function drawNbControls(seed) {
+    // SplitMix64 uses the whole seed, including bits above the 32-bit range.
+    let state = BigInt(seed);
+    const choices = BigInt(maxNbControls - minNbControls + 1);
+    const range = 1n << 64n;
+    const limit = range - range % choices;
+    let draw;
+    do {
+      state = BigInt.asUintN(64, state + 0x9e3779b97f4a7c15n);
+      let value = BigInt.asUintN(64, (state ^ (state >> 30n)) * 0xbf58476d1ce4e5b9n);
+      value = BigInt.asUintN(64, (value ^ (value >> 27n)) * 0x94d049bb133111ebn);
+      draw = value ^ (value >> 31n);
+    } while (draw >= limit);
+    return minNbControls + Number(draw % choices);
+  }
+
+  function updateRealizations() {
+    for (const [index, field] of seedFields.entries()) {
+      const seed = field.valueAsNumber;
+      controlCounts[index].value = Number.isSafeInteger(seed) ? drawNbControls(seed) : '—';
+    }
+  }
+
   function clearSeedErrors() {
     for (const field of seedFields) field.setCustomValidity('');
   }
-  seedBatch.addEventListener('input', clearSeedErrors);
-  seedBatch.addEventListener('reset', clearSeedErrors);
+  seedBatch.addEventListener('input', () => {
+    clearSeedErrors();
+    updateRealizations();
+  });
+  seedBatch.addEventListener('reset', () => {
+    clearSeedErrors();
+    requestAnimationFrame(updateRealizations);
+  });
   seedBatch.addEventListener('submit', event => {
     event.preventDefault();
     const invalidSeed = seedFields.find(field => !Number.isSafeInteger(field.valueAsNumber));
@@ -208,7 +253,9 @@
       return;
     }
     for (const [index, field] of seedFields.entries()) field.valueAsNumber = maxSeed + index + 1;
+    updateRealizations();
   });
+  updateRealizations();
   new ResizeObserver(update).observe(canvas);
   update();
 </script>
