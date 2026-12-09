@@ -2,6 +2,13 @@ export const courseParameters = {
   mapMarginMetres: 200,
   minNbControls: 6,
   maxNbControls: 8,
+  maxLegLengthMetresByNbControls: {
+    6: 1600,
+    7: 1800,
+    8: 2000,
+  },
+  minLengthOfLongestLegMeters: 1300,
+  minLegLength: 200,
   minNbControlsBefAnchor: 1,
   minNbControlsAftAnchor: 1,
   anchorLeg: {

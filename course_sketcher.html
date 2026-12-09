@@ -25,6 +25,8 @@
     .seed-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 16px; }
     .seed-fields label { display: grid; gap: 4px; }
     .seed-fields input { width: 9rem; padding: .35rem .55rem; }
+    .leg-lengths { margin: 8px 0 0; padding-left: 1.6rem; font-variant-numeric: tabular-nums; }
+    .course-total { margin: 8px 0 0; font-variant-numeric: tabular-nums; }
     output { font-variant-numeric: tabular-nums; }
     @media (max-width: 760px) { .workspace { grid-template-columns: 1fr; } }
   </style>
@@ -83,14 +85,20 @@
   <section class="panel realization" aria-labelledby="realization-1">
     <h2 id="realization-1">Realization 1</h2>
     <label>nbControls: <output aria-live="polite"></output></label>
+    <ol class="leg-lengths" aria-label="Sampled leg lengths"></ol>
+    <p class="course-total">Total course length: <output></output></p>
   </section>
   <section class="panel realization" aria-labelledby="realization-2">
     <h2 id="realization-2">Realization 2</h2>
     <label>nbControls: <output aria-live="polite"></output></label>
+    <ol class="leg-lengths" aria-label="Sampled leg lengths"></ol>
+    <p class="course-total">Total course length: <output></output></p>
   </section>
   <section class="panel realization" aria-labelledby="realization-3">
     <h2 id="realization-3">Realization 3</h2>
     <label>nbControls: <output aria-live="polite"></output></label>
+    <ol class="leg-lengths" aria-label="Sampled leg lengths"></ol>
+    <p class="course-total">Total course length: <output></output></p>
   </section>
 </main>
 <script>
@@ -133,7 +141,11 @@
       }
       if (sum(tailMode) > sum(mode)) mode = tailMode;
     }
-    return { sum, mode };
+    function envelope(lower, upper) {
+      const clamp = x => Math.max(lower, Math.min(upper, x));
+      return peak(clamp(peakMode)) + tail(clamp(tailMode));
+    }
+    return { sum, mode, envelope };
   }
 
   function draw(model) {
@@ -189,40 +201,101 @@
       document.querySelector(`output[for="${slider.id}"]`).value =
         slider.valueAsNumber.toFixed(slider.id === 'b' ? 2 : 3);
     }
-    const model = distribution(...sliders.map(slider => slider.valueAsNumber));
-    draw(model);
+    draw(currentDistribution());
+    updateRealizations();
   }
 
+  function currentDistribution() {
+    return distribution(...sliders.map(slider => slider.valueAsNumber));
+  }
   form.addEventListener('input', update);
   form.addEventListener('reset', () => {
     requestAnimationFrame(update);
   });
   const seedBatch = document.querySelector('#seed-batch');
   const seedFields = [...seedBatch.querySelectorAll('input')];
-  const controlCounts = [...document.querySelectorAll('.realization output')];
+  const controlCounts = [...document.querySelectorAll('.realization label output')];
+  const legLists = [...document.querySelectorAll('.leg-lengths')];
+  const courseTotals = [...document.querySelectorAll('.course-total output')];
+  // Keep the standalone sketcher's limits in sync with course_parameters.mjs.
   const minNbControls = 6;
   const maxNbControls = 8;
+  const maxLegLengthMetresByNbControls = { 6: 1600, 7: 1800, 8: 2000 };
+  const minLegLength = 200;
+  const minLengthOfLongestLegMeters = 1300;
 
-  function drawNbControls(seed) {
+  function randomStream(seed) {
     // SplitMix64 uses the whole seed, including bits above the 32-bit range.
     let state = BigInt(seed);
-    const choices = BigInt(maxNbControls - minNbControls + 1);
+    return () => {
+      state = BigInt.asUintN(64, state + 0x9e3779b97f4a7c15n);
+      let value = BigInt.asUintN(64, (state ^ (state >> 30n)) * 0xbf58476d1ce4e5b9n);
+      value = BigInt.asUintN(64, (value ^ (value >> 27n)) * 0x94d049bb133111ebn);
+      return value ^ (value >> 31n);
+    };
+  }
+
+  function randomInteger(next, count) {
+    const choices = BigInt(count);
     const range = 1n << 64n;
     const limit = range - range % choices;
     let draw;
     do {
-      state = BigInt.asUintN(64, state + 0x9e3779b97f4a7c15n);
-      let value = BigInt.asUintN(64, (state ^ (state >> 30n)) * 0xbf58476d1ce4e5b9n);
-      value = BigInt.asUintN(64, (value ^ (value >> 27n)) * 0x94d049bb133111ebn);
-      draw = value ^ (value >> 31n);
+      draw = next();
     } while (draw >= limit);
-    return minNbControls + Number(draw % choices);
+    return Number(draw % choices);
+  }
+
+  function sampleRealization(seed, model) {
+    const next = randomStream(seed);
+    const nbControls = minNbControls + randomInteger(next, maxNbControls - minNbControls + 1);
+    const nbLegs = nbControls - 1;
+    const span = maxLegLengthMetresByNbControls[nbControls] - minLegLength;
+    const cutoff = (minLengthOfLongestLegMeters - minLegLength) / span;
+    const unit = () => Number(next() >> 11n) / 2 ** 53;
+    function sample(lower) {
+      const ceiling = model.envelope(lower, 1);
+      while (true) {
+        const x = lower + (1 - lower) * unit();
+        if (unit() * ceiling < model.sum(x)) return x;
+      }
+    }
+
+    // Propose the index of the first qualifying leg uniformly. Keeping only
+    // proposals whose prefix falls below the cutoff weights index i by
+    // P(x < cutoff)^i, as in whole-batch rejection, without waiting for a rare long leg.
+    let xs;
+    let firstLongLeg;
+    do {
+      firstLongLeg = randomInteger(next, nbLegs);
+      xs = [];
+      while (xs.length < firstLongLeg) {
+        const x = sample(0);
+        if (x >= cutoff) break;
+        xs.push(x);
+      }
+    } while (xs.length < firstLongLeg);
+    xs.push(sample(cutoff));
+    while (xs.length < nbLegs) xs.push(sample(0));
+    return { nbControls, legs: xs.map(x => ({ x, length: minLegLength + span * x })) };
   }
 
   function updateRealizations() {
+    const model = currentDistribution();
     for (const [index, field] of seedFields.entries()) {
       const seed = field.valueAsNumber;
-      controlCounts[index].value = Number.isSafeInteger(seed) ? drawNbControls(seed) : '—';
+      const realization = Number.isSafeInteger(seed) ? sampleRealization(seed, model) : null;
+      controlCounts[index].value = realization?.nbControls ?? '—';
+      const rows = realization?.legs.map(({ x, length }, legIndex) => {
+        const row = document.createElement('li');
+        row.textContent = (legIndex + 1) + ' → ' + (legIndex + 2) +
+          ' · x = ' + x.toFixed(5) + ' · ' + length.toFixed(2) + ' m';
+        return row;
+      }) ?? [];
+      legLists[index].replaceChildren(...rows);
+      courseTotals[index].value = realization
+        ? realization.legs.reduce((total, { length }) => total + length, 0).toFixed(2) + ' m'
+        : '—';
     }
   }
 
@@ -255,8 +328,7 @@
     for (const [index, field] of seedFields.entries()) field.valueAsNumber = maxSeed + index + 1;
     updateRealizations();
   });
-  updateRealizations();
-  new ResizeObserver(update).observe(canvas);
+  new ResizeObserver(() => draw(currentDistribution())).observe(canvas);
   update();
 </script>
 </body>
