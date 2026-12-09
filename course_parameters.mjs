@@ -7,7 +7,7 @@ export const courseParameters = {
     7: 1800,
     8: 2000,
   },
-   minCourseLengthMeters: {
+   minCourseLengthMetersByNbControls: {
     6: 5000,
     7: 5700,
     8: 6400,
@@ -20,4 +20,12 @@ export const courseParameters = {
     minLengthMetres: 1800,
     maxLengthMetres: 2400,
   },
+  minCourseLengthMeters: 5000,
+  maxCourseLengthMeters: 9000,
+  shortLegCountFactorMeters: 1500,
+  minLengthOfShortLegMeters: 200,
+  maxLengthOfShortLegMeters:350,
+  firstLongLegMaxFactor:0.35,
+  firstLongLegMinLengthMeters: 1300,
+  longLegShortningFactor: 0.6,
 };

@@ -12,6 +12,15 @@
     .panel { background: #fff; border: 1px solid #d5ddd3; border-radius: 12px; padding: 18px; }
     .panel + .panel { margin-top: 16px; }
     .panel h2 { margin: 0; font-size: 1.2rem; }
+    .course-length, .short-leg-count, .remaining-length, .first-long-leg-max,
+    .first-long-leg, .remaining-after-long-leg, .second-long-leg-room, .second-long-leg,
+    .third-long-leg-room, .third-long-leg, .short-long-average,
+    .course-remainder, .intermediate-controls, .intermediate-legs { margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+    .short-leg-lengths { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+    .length-line { height: 18px; margin: 12px 1px 0; }
+    .length-track { position: relative; top: 8px; height: 2px; background: #256553; }
+    .length-tick { position: absolute; top: -5px; width: 2px; height: 12px; background: #256553; transform: translateX(-50%); }
+    .length-long-leg { position: absolute; top: -1px; height: 4px; background: #315e9d; }
     input, button { font: inherit; }
     button { padding: .35rem .55rem; background: #fff; border: 1px solid #aebdb4; border-radius: 5px; color: inherit; }
     .seed-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 16px; }
@@ -34,23 +43,250 @@
   </section>
   <section class="panel" aria-labelledby="realization-1">
     <h2 id="realization-1">Realization 1</h2>
+    <p class="course-length">Course length: <output></output></p>
+    <p class="short-leg-count">Dedicated short legs: <output></output></p>
+    <ol class="short-leg-lengths" aria-label="Dedicated short-leg lengths"></ol>
+    <p class="remaining-length">remainingLengthAfterShortLegsMeters: <output></output></p>
+    <p class="first-long-leg-max">firstLongLegMaxLengthMeters: <output></output></p>
+    <p class="first-long-leg">longLegLength1: <output></output></p>
+    <p class="remaining-after-long-leg">remainingLengthAfterFirstLongLeg: <output></output></p>
+    <p class="second-long-leg-room">Room for a second leg of the same length? <output></output></p>
+    <p class="second-long-leg">longLegLength2: <output></output></p>
+    <p class="third-long-leg-room">Room for a third leg as long as the second? <output></output></p>
+    <p class="third-long-leg">longLegLength3: <output></output></p>
+    <p class="short-long-average">Average of longest short leg and shortest long leg: <output></output></p>
+    <p class="course-remainder">Remaining course length after short and long legs: <output></output></p>
+    <p class="intermediate-controls">Next step: <output></output></p>
+    <p class="intermediate-legs">Intermediate legs: <output></output></p>
+    <div class="length-line" role="img"><div class="length-track" aria-hidden="true"></div></div>
   </section>
   <section class="panel" aria-labelledby="realization-2">
     <h2 id="realization-2">Realization 2</h2>
+    <p class="course-length">Course length: <output></output></p>
+    <p class="short-leg-count">Dedicated short legs: <output></output></p>
+    <ol class="short-leg-lengths" aria-label="Dedicated short-leg lengths"></ol>
+    <p class="remaining-length">remainingLengthAfterShortLegsMeters: <output></output></p>
+    <p class="first-long-leg-max">firstLongLegMaxLengthMeters: <output></output></p>
+    <p class="first-long-leg">longLegLength1: <output></output></p>
+    <p class="remaining-after-long-leg">remainingLengthAfterFirstLongLeg: <output></output></p>
+    <p class="second-long-leg-room">Room for a second leg of the same length? <output></output></p>
+    <p class="second-long-leg">longLegLength2: <output></output></p>
+    <p class="third-long-leg-room">Room for a third leg as long as the second? <output></output></p>
+    <p class="third-long-leg">longLegLength3: <output></output></p>
+    <p class="short-long-average">Average of longest short leg and shortest long leg: <output></output></p>
+    <p class="course-remainder">Remaining course length after short and long legs: <output></output></p>
+    <p class="intermediate-controls">Next step: <output></output></p>
+    <p class="intermediate-legs">Intermediate legs: <output></output></p>
+    <div class="length-line" role="img"><div class="length-track" aria-hidden="true"></div></div>
   </section>
   <section class="panel" aria-labelledby="realization-3">
     <h2 id="realization-3">Realization 3</h2>
+    <p class="course-length">Course length: <output></output></p>
+    <p class="short-leg-count">Dedicated short legs: <output></output></p>
+    <ol class="short-leg-lengths" aria-label="Dedicated short-leg lengths"></ol>
+    <p class="remaining-length">remainingLengthAfterShortLegsMeters: <output></output></p>
+    <p class="first-long-leg-max">firstLongLegMaxLengthMeters: <output></output></p>
+    <p class="first-long-leg">longLegLength1: <output></output></p>
+    <p class="remaining-after-long-leg">remainingLengthAfterFirstLongLeg: <output></output></p>
+    <p class="second-long-leg-room">Room for a second leg of the same length? <output></output></p>
+    <p class="second-long-leg">longLegLength2: <output></output></p>
+    <p class="third-long-leg-room">Room for a third leg as long as the second? <output></output></p>
+    <p class="third-long-leg">longLegLength3: <output></output></p>
+    <p class="short-long-average">Average of longest short leg and shortest long leg: <output></output></p>
+    <p class="course-remainder">Remaining course length after short and long legs: <output></output></p>
+    <p class="intermediate-controls">Next step: <output></output></p>
+    <p class="intermediate-legs">Intermediate legs: <output></output></p>
+    <div class="length-line" role="img"><div class="length-track" aria-hidden="true"></div></div>
   </section>
 </main>
 <script>
   const seedBatch = document.querySelector('#seed-batch');
   const seedFields = [...seedBatch.querySelectorAll('input')];
+  const courseLengths = [...document.querySelectorAll('.course-length output')];
+  const shortLegCounts = [...document.querySelectorAll('.short-leg-count output')];
+  const shortLegLists = [...document.querySelectorAll('.short-leg-lengths')];
+  const remainingLengths = [...document.querySelectorAll('.remaining-length output')];
+  const firstLongLegMaxLengthsMeters = [...document.querySelectorAll('.first-long-leg-max output')];
+  const longLegLengths1 = [...document.querySelectorAll('.first-long-leg output')];
+  const remainingAfterLongLegs = [...document.querySelectorAll('.remaining-after-long-leg output')];
+  const secondLongLegRoom = [...document.querySelectorAll('.second-long-leg-room output')];
+  const secondLongLegLengths = [...document.querySelectorAll('.second-long-leg output')];
+  const thirdLongLegRoom = [...document.querySelectorAll('.third-long-leg-room output')];
+  const thirdLongLegLengths = [...document.querySelectorAll('.third-long-leg output')];
+  const shortLongAverages = [...document.querySelectorAll('.short-long-average output')];
+  const courseRemainders = [...document.querySelectorAll('.course-remainder output')];
+  const intermediateControls = [...document.querySelectorAll('.intermediate-controls output')];
+  const intermediateLegOutputs = [...document.querySelectorAll('.intermediate-legs output')];
+  const lengthLines = [...document.querySelectorAll('.length-line')];
+  // Mirror the parameters in course_parameters.mjs for direct offline use.
+  const minCourseLengthMeters = 5000;
+  const maxCourseLengthMeters = 9000;
+  const shortLegCountFactorMeters = 1500;
+  const minLengthOfShortLegMeters = 200;
+  const maxLengthOfShortLegMeters = 350;
+  const firstLongLegMaxFactor = 0.35;
+  const firstLongLegMinLengthMeters = 1300;
+  const longLegShortningFactor = 0.6;
+  const minLegLength = 200;
+
+  function randomStream(seed) {
+    // SplitMix64
+    let state = BigInt(seed);
+    return () => {
+      state = BigInt.asUintN(64, state + 0x9e3779b97f4a7c15n);
+      let value = BigInt.asUintN(64, (state ^ (state >> 30n)) * 0xbf58476d1ce4e5b9n);
+      value = BigInt.asUintN(64, (value ^ (value >> 27n)) * 0x94d049bb133111ebn);
+      return Number((value ^ (value >> 31n)) >> 11n) / 2 ** 53;
+    };
+  }
+
+  function sampleRealization(seed) {
+    const random = randomStream(seed);
+    function drawShorterLongLeg(previousLength) {
+      const minimum = longLegShortningFactor * previousLength;
+      return minimum + (previousLength - minimum) * random();
+    }
+    const courseLengthMeters = minCourseLengthMeters + (maxCourseLengthMeters - minCourseLengthMeters) * random();
+    const shortLegCount = Math.floor(courseLengthMeters / shortLegCountFactorMeters);
+    const shortLegLengths = Array.from({ length: shortLegCount }, () =>
+      minLengthOfShortLegMeters + (maxLengthOfShortLegMeters - minLengthOfShortLegMeters) * random());
+    const remainingLengthAfterShortLegsMeters = courseLengthMeters -
+      shortLegLengths.reduce((total, length) => total + length, 0);
+    const firstLongLegMaxLengthMeters = firstLongLegMaxFactor * remainingLengthAfterShortLegsMeters;
+    const longLegLength1 = firstLongLegMaxLengthMeters >= firstLongLegMinLengthMeters
+      ? firstLongLegMinLengthMeters + (firstLongLegMaxLengthMeters - firstLongLegMinLengthMeters) * random()
+      : null;
+    const remainingLengthAfterFirstLongLeg = longLegLength1 === null
+      ? null
+      : remainingLengthAfterShortLegsMeters - longLegLength1;
+    const hasRoomForSecondLongLeg = longLegLength1 !== null && remainingLengthAfterFirstLongLeg >= longLegLength1;
+    const longLegLength2 = hasRoomForSecondLongLeg ? drawShorterLongLeg(longLegLength1) : null;
+    const hasRoomForThirdLongLeg = longLegLength2 !== null &&
+      remainingLengthAfterFirstLongLeg - longLegLength2 >= longLegLength2;
+    const longLegLength3 = hasRoomForThirdLongLeg ? drawShorterLongLeg(longLegLength2) : null;
+    const longLegLengths = [longLegLength1, longLegLength2, longLegLength3].filter(length => length !== null);
+    const shortestLongLeg = longLegLengths.length ? Math.min(...longLegLengths) : null;
+    const remainingCourseLengthMeters = longLegLengths.reduce(
+      (remaining, length) => remaining - length, remainingLengthAfterShortLegsMeters);
+    const average = shortLegLengths.length && shortestLongLeg !== null
+      ? (Math.max(...shortLegLengths) + shortestLongLeg) / 2
+      : null;
+    const tryIntermediateControls = average !== null && Math.round(remainingCourseLengthMeters / average) > 1;
+    function splitIntermediateLeg(length) {
+      const firstLength = minLegLength + (length - 2 * minLegLength) * random();
+      return [firstLength, length - firstLength];
+    }
+
+    let intermediateLegLengths = remainingCourseLengthMeters > 0 ? [remainingCourseLengthMeters] : [];
+    if (tryIntermediateControls && remainingCourseLengthMeters > 2 * minLegLength) {
+      intermediateLegLengths = splitIntermediateLeg(remainingCourseLengthMeters);
+    }
+    if (shortestLongLeg !== null) {
+      intermediateLegLengths = intermediateLegLengths.flatMap(length =>
+        length > shortestLongLeg && length > 2 * minLegLength ? splitIntermediateLeg(length) : [length]);
+    }
+    return { courseLengthMeters, shortLegLengths, remainingLengthAfterShortLegsMeters,
+      firstLongLegMaxLengthMeters, longLegLength1, remainingLengthAfterFirstLongLeg,
+      hasRoomForSecondLongLeg, longLegLength2, hasRoomForThirdLongLeg, longLegLength3,
+      longLegLengths, remainingCourseLengthMeters, average, tryIntermediateControls, intermediateLegLengths };
+  }
+
+  function drawLengthLine(line, courseLengthMeters, shortLegLengths, longLegLengths, intermediateLegLengths) {
+    const track = line.firstElementChild;
+    track.style.width = 100 * courseLengthMeters / maxCourseLengthMeters + '%';
+    const distances = [0];
+    for (const length of shortLegLengths) distances.push(distances.at(-1) + length);
+    const marks = [];
+    for (const length of longLegLengths) {
+      const segment = document.createElement('span');
+      segment.className = 'length-long-leg';
+      segment.style.left = 100 * distances.at(-1) / courseLengthMeters + '%';
+      segment.style.width = 100 * length / courseLengthMeters + '%';
+      marks.push(segment);
+      distances.push(distances.at(-1) + length);
+    }
+    for (const length of intermediateLegLengths.slice(0, -1)) distances.push(distances.at(-1) + length);
+    distances.push(courseLengthMeters);
+    track.replaceChildren(...marks, ...distances.map(distance => {
+      const tick = document.createElement('span');
+      tick.className = 'length-tick';
+      tick.style.left = 100 * distance / courseLengthMeters + '%';
+      return tick;
+    }));
+    line.setAttribute('aria-label', 'Course length line with ticks at the start, after each drawn leg, and at the end');
+    line.hidden = false;
+  }
+
+  function updateRealizations() {
+    for (const [index, field] of seedFields.entries()) {
+      const seed = field.valueAsNumber;
+      if (Number.isSafeInteger(seed)) {
+        const { courseLengthMeters, shortLegLengths, remainingLengthAfterShortLegsMeters,
+          firstLongLegMaxLengthMeters, longLegLength1, remainingLengthAfterFirstLongLeg,
+          hasRoomForSecondLongLeg, longLegLength2, hasRoomForThirdLongLeg, longLegLength3,
+          longLegLengths, remainingCourseLengthMeters, average, tryIntermediateControls, intermediateLegLengths } =
+          sampleRealization(seed);
+        courseLengths[index].value = courseLengthMeters.toFixed(2) + ' m';
+        shortLegCounts[index].value = shortLegLengths.length;
+        remainingLengths[index].value = remainingLengthAfterShortLegsMeters.toFixed(2) + ' m';
+        firstLongLegMaxLengthsMeters[index].value = firstLongLegMaxLengthMeters.toFixed(2) + ' m';
+        longLegLengths1[index].value = longLegLength1 === null
+          ? 'No valid length in range' : longLegLength1.toFixed(2) + ' m';
+        remainingAfterLongLegs[index].value = remainingLengthAfterFirstLongLeg === null
+          ? '—' : remainingLengthAfterFirstLongLeg.toFixed(2) + ' m';
+        secondLongLegRoom[index].value = longLegLength1 === null
+          ? 'No first long leg'
+          : hasRoomForSecondLongLeg ? 'Yes' : 'No';
+        secondLongLegLengths[index].value = longLegLength2 === null ? '—' : longLegLength2.toFixed(2) + ' m';
+        thirdLongLegRoom[index].value = longLegLength2 === null
+          ? 'No second long leg' : hasRoomForThirdLongLeg ? 'Yes' : 'No';
+        thirdLongLegLengths[index].value = longLegLength3 === null ? '—' : longLegLength3.toFixed(2) + ' m';
+        courseRemainders[index].value = remainingCourseLengthMeters.toFixed(2) + ' m';
+        shortLongAverages[index].value = average === null ? '—' : average.toFixed(2) + ' m';
+        intermediateControls[index].value = average === null
+          ? '—'
+          : tryIntermediateControls ? 'Try to place intermediate controls' : 'Done';
+        intermediateLegOutputs[index].value = intermediateLegLengths.length
+          ? intermediateLegLengths.map(length => length.toFixed(2) + ' m').join(' + ')
+          : '—';
+        drawLengthLine(lengthLines[index], courseLengthMeters, shortLegLengths, longLegLengths, intermediateLegLengths);
+        shortLegLists[index].replaceChildren(...shortLegLengths.map(length => {
+          const item = document.createElement('li');
+          item.textContent = length.toFixed(2) + ' m';
+          return item;
+        }));
+      } else {
+        courseLengths[index].value = '—';
+        shortLegCounts[index].value = '—';
+        remainingLengths[index].value = '—';
+        firstLongLegMaxLengthsMeters[index].value = '—';
+        longLegLengths1[index].value = '—';
+        remainingAfterLongLegs[index].value = '—';
+        secondLongLegRoom[index].value = '—';
+        secondLongLegLengths[index].value = '—';
+        thirdLongLegRoom[index].value = '—';
+        thirdLongLegLengths[index].value = '—';
+        shortLongAverages[index].value = '—';
+        courseRemainders[index].value = '—';
+        intermediateControls[index].value = '—';
+        intermediateLegOutputs[index].value = '—';
+        lengthLines[index].hidden = true;
+        shortLegLists[index].replaceChildren();
+      }
+    }
+  }
 
   function clearSeedErrors() {
     for (const field of seedFields) field.setCustomValidity('');
   }
-  seedBatch.addEventListener('input', clearSeedErrors);
-  seedBatch.addEventListener('reset', clearSeedErrors);
+  seedBatch.addEventListener('input', () => {
+    clearSeedErrors();
+    updateRealizations();
+  });
+  seedBatch.addEventListener('reset', () => {
+    clearSeedErrors();
+    requestAnimationFrame(updateRealizations);
+  });
   seedBatch.addEventListener('submit', event => {
     event.preventDefault();
     const invalidSeed = seedFields.find(field => !Number.isSafeInteger(field.valueAsNumber));
@@ -67,7 +303,9 @@
       return;
     }
     for (const [index, field] of seedFields.entries()) field.valueAsNumber = maxSeed + index + 1;
+    updateRealizations();
   });
+  updateRealizations();
 </script>
 </body>
 </html>
