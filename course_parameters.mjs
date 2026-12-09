@@ -27,5 +27,5 @@ export const courseParameters = {
   maxLengthOfShortLegMeters:350,
   firstLongLegMaxFactor:0.35,
   firstLongLegMinLengthMeters: 1300,
-  longLegShortningFactor: 0.6,
+  longLegShortningFactor: 0.7,
 };
