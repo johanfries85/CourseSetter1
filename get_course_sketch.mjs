@@ -6,9 +6,11 @@ const minAbsBendingAng = 20*Math.PI/180;
 const maxAbsBendingAng = 85*Math.PI/180;
 
 const paperScale = 10000;
-const paperMarginMetres = 300;
-const printableWidth = 0.210 * paperScale - 2 * paperMarginMetres;
-const printableHeight = 0.297 * paperScale - 2 * paperMarginMetres;
+const paperMarginMetres = 400;
+const a4PrintableWidth = 0.210 * paperScale - 2 * paperMarginMetres;
+const a4PrintableHeight = 0.297 * paperScale - 2 * paperMarginMetres;
+const a3PrintableWidth = 0.297 * paperScale - 2 * paperMarginMetres;
+const a3PrintableHeight = 0.420 * paperScale - 2 * paperMarginMetres;
 const courseFitRadiusMetres = 1500;
 
 const crossingPossibleLength = 4000;
@@ -36,7 +38,9 @@ const sketchRules = {
   circleFit: { name: `Course fits in a circle of radius ${courseFitRadiusMetres} m`,
     rejects: ({ points }) => !fitsCircle(points, courseFitRadiusMetres) },
   paperFit: { name: `Course fits on A4 at 1:${paperScale} with ${paperMarginMetres} m margins`,
-    rejects: ({ points }) => !fitsRectangle(points, printableWidth, printableHeight) },
+    rejects: ({ points }) => !fitsRectangle(points, a4PrintableWidth, a4PrintableHeight) },
+  a3PaperFit: { name: `Course fits on A3 at 1:${paperScale} with ${paperMarginMetres} m margins`,
+    rejects: ({ points }) => !fitsRectangle(points, a3PrintableWidth, a3PrintableHeight) },
 };
 
 const rejectionCriteriaCrossingRequired = [
@@ -51,6 +55,7 @@ const rejectionCriteriaCrossingRequired = [
   { ...sketchRules.clearance, enabled: true },
   { ...sketchRules.circleFit, enabled: false },
   { ...sketchRules.paperFit, enabled: false },
+  { ...sketchRules.a3PaperFit, enabled: true },
 ];
 
 const rejectionCriteriaCrossingNotRequired = [
@@ -62,8 +67,9 @@ const rejectionCriteriaCrossingNotRequired = [
   { ...sketchRules.fourLegBends, enabled: true },
   { ...sketchRules.turnRun, enabled: true },
   { ...sketchRules.clearance, enabled: true },
-  { ...sketchRules.circleFit, enabled: true },
+  { ...sketchRules.circleFit, enabled: false },
   { ...sketchRules.paperFit, enabled: false },
+  { ...sketchRules.a3PaperFit, enabled: true },
 ];
 const maxSketchAttempts = 10000;
 
