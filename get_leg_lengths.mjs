@@ -6,6 +6,16 @@ export const legLengthParameters = Object.freeze({
   minLegLength: 200,
 });
 
+const rejectionCriteria = [
+  {
+    name: 'Longest leg is at least 1300 m',
+    enabled: false,
+    rejects: ({ legLengths }) => Math.max(...legLengths) < 1300,
+  },
+];
+
+const maxCutAttempts = 10000;
+
 function randomStream(seed) {
   // SplitMix64
   let state = BigInt(seed);
@@ -34,8 +44,15 @@ export function get_leg_lengths(seed) {
     throw new RangeError('The drawn total cannot fit the minimum length of every leg.');
   }
 
-  const cuts = Array.from({ length: nbLegs - 1 }, () => extraLength * random());
-  cuts.sort((a, b) => a - b);
-  cuts.push(extraLength);
-  return cuts.map((cut, index) => minLegLength + (cut - (cuts[index - 1] ?? 0)));
+  const activeCriteria = rejectionCriteria.filter(criterion => criterion.enabled);
+  for (let attempt = 0; attempt < maxCutAttempts; attempt++) {
+    const cuts = Array.from({ length: nbLegs - 1 }, () => extraLength * random());
+    cuts.sort((a, b) => a - b);
+    cuts.push(extraLength);
+    const legLengths = cuts.map((cut, index) => minLegLength + (cut - (cuts[index - 1] ?? 0)));
+    const candidate = { legLengths, courseLength, nbLegs };
+    if (!activeCriteria.some(criterion => criterion.rejects(candidate))) return legLengths;
+  }
+  const ruleNames = activeCriteria.map(criterion => criterion.name).join(', ');
+  throw new RangeError(`No valid leg lengths after ${maxCutAttempts} attempts. Active criteria: ${ruleNames}.`);
 }
