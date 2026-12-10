@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lost &amp; Found · Leg-length visualizer</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef0ea; color: #202e28; font: 1rem system-ui, sans-serif; }
+    main { max-width: 1080px; margin: auto; padding: clamp(16px, 4vw, 40px); }
+    h1 { margin: 0 0 20px; font-size: clamp(1.7rem, 4vw, 2.4rem); }
+    h2 { margin: 0 0 8px; font-size: 1.15rem; }
+    section { background: white; border: 1px solid #d5ddd3; border-radius: 12px; padding: 16px; }
+    section + section { margin-top: 12px; }
+    form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+    label { display: grid; flex: 1 1 18rem; gap: 4px; }
+    input, button { font: inherit; padding: .35rem .55rem; border: 1px solid #aebdb4; border-radius: 5px; background: white; color: inherit; }
+    input { width: 100%; }
+    .note, #seed-status { margin: 0 0 10px; font-size: .85rem; }
+    #rows { list-style: none; margin: 0; padding: 0; }
+    .row { display: grid; grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr); align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid #e8eee8; }
+    .row-meta { display: grid; gap: 2px; overflow-wrap: anywhere; }
+    .row-meta small, .lengths { font-size: .77rem; font-variant-numeric: tabular-nums; }
+    .lengths { display: flex; flex-wrap: wrap; gap: 2px 9px; }
+    .longest { color: #315e9d; font-weight: 700; }
+    .line { height: 14px; padding: 0 1px; }
+    .track { position: relative; top: 6px; height: 2px; background: #256553; }
+    .longest-segment { position: absolute; top: -1px; height: 4px; background: #315e9d; }
+    .tick { position: absolute; top: -4px; width: 2px; height: 10px; background: #256553; transform: translateX(-50%); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Leg-length visualizer</h1>
+  <section aria-labelledby="seed-title">
+    <h2 id="seed-title">Seed batch</h2>
+    <form id="seed-batch">
+      <label>Seeds <input type="text" value="1 2 3 4 5 6 7 8 9 10 11 12" required></label>
+      <button type="submit">Generate</button>
+      <button type="button" id="next">Next</button>
+      <button type="reset">Reset</button>
+    </form>
+  </section>
+  <section aria-labelledby="results-title">
+    <h2 id="results-title">Realizations</h2>
+    <p class="note">Random cuts divide each course into legs. Blue marks the longest leg. All lines share the same scale.</p>
+    <p id="seed-status" role="status" hidden></p>
+    <ul id="rows"></ul>
+  </section>
+</main>
+<script type="module">
+  import { courseParameters } from './course_parameters.mjs';
+  import { get_leg_lengths } from './get_leg_lengths.mjs';
+
+  const { maxCourseLengthMeters } = courseParameters;
+  const batchSize = 12;
+
+  const seedBatch = document.querySelector('#seed-batch');
+  const seedField = seedBatch.querySelector('input');
+  const rows = document.querySelector('#rows');
+  const status = document.querySelector('#seed-status');
+
+  function readSeeds() {
+    const entries = seedField.value.trim().split(/\s+/);
+    if (entries.length !== batchSize || entries.some(entry => !/^[+-]?\d+$/.test(entry))) return null;
+    const seeds = entries.map(Number);
+    return seeds.every(Number.isSafeInteger) ? seeds : null;
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function renderRealization(seed) {
+    const legLengths = get_leg_lengths(seed);
+    const courseLengthMeters = legLengths.reduce((total, length) => total + length, 0);
+    const nbControls = legLengths.length + 1;
+    const longestIndex = legLengths.indexOf(Math.max(...legLengths));
+    const row = element('li', 'row');
+    const metadata = element('div', 'row-meta');
+    metadata.append(
+      element('strong', '', 'Seed ' + seed),
+      element('small', '', nbControls + ' controls · ' + courseLengthMeters.toFixed(0) + ' m'),
+    );
+    const details = element('div', '');
+    const line = element('div', 'line');
+    line.setAttribute('aria-hidden', 'true');
+    const track = element('div', 'track');
+    track.style.width = 100 * courseLengthMeters / maxCourseLengthMeters + '%';
+    const longest = element('span', 'longest-segment');
+    track.append(longest);
+    const lengths = element('div', 'lengths');
+    lengths.setAttribute('aria-label', 'Leg lengths in running order');
+    let distance = 0;
+    for (const [index, length] of legLengths.entries()) {
+      const left = 100 * distance / courseLengthMeters;
+      const tick = element('span', 'tick');
+      tick.style.left = left + '%';
+      track.append(tick);
+      if (index === longestIndex) {
+        longest.style.left = left + '%';
+        longest.style.width = 100 * length / courseLengthMeters + '%';
+      }
+      const label = element('span', index === longestIndex ? 'longest' : '', length.toFixed(0) + ' m');
+      label.title = (index + 1) + ' → ' + (index + 2) + ': ' + length.toFixed(2) + ' m';
+      lengths.append(label);
+      distance += length;
+    }
+    const finish = element('span', 'tick');
+    finish.style.left = '100%';
+    track.append(finish);
+    line.append(track);
+    details.append(line, lengths);
+    row.append(metadata, details);
+    return row;
+  }
+
+  function render() {
+    const seeds = readSeeds();
+    status.hidden = seeds !== null;
+    status.textContent = seeds ? '' : 'Enter 12 space-separated integer seeds.';
+    try {
+      rows.replaceChildren(...(seeds?.map(renderRealization) ?? []));
+    } catch (error) {
+      rows.replaceChildren();
+      status.hidden = false;
+      status.textContent = error.message;
+    }
+  }
+
+  seedBatch.addEventListener('input', () => {
+    seedField.setCustomValidity('');
+  });
+  seedBatch.addEventListener('reset', () => {
+    seedField.setCustomValidity('');
+    requestAnimationFrame(render);
+  });
+  seedBatch.addEventListener('submit', event => {
+    event.preventDefault();
+    render();
+  });
+  document.querySelector('#next').addEventListener('click', () => {
+    const seeds = readSeeds();
+    if (!seeds || seeds.some(seed => !Number.isSafeInteger(seed + batchSize))) {
+      seedField.setCustomValidity('Enter 12 integer seeds that can each be increased by 12.');
+      seedField.reportValidity();
+      return;
+    }
+    seedField.value = seeds.map(seed => seed + batchSize).join(' ');
+    render();
+  });
+  render();
+</script>
+</body>
+</html>

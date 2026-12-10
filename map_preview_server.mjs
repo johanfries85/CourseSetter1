@@ -12,8 +12,8 @@ const { exportMap } = await import(generator.href).catch(error => {
 });
 const csvPath = fileURLToPath(new URL('./tmp_files/boulders.csv', import.meta.url));
 const metadataPath = fileURLToPath(new URL('./tmp_files/boulders_metadata.json', import.meta.url));
-const htmlPath = new URL('./map_preview.html', import.meta.url);
-const previewModules = new Set(['/place_anchor_leg.mjs', '/course_parameters.mjs']);
+const previewPages = new Set(['/map_preview.html', '/test_get_leg_lengths.html']);
+const previewModules = new Set(['/place_anchor_leg.mjs', '/course_parameters.mjs', '/get_leg_lengths.mjs']);
 
 function send(response, status, type, body) {
   response.writeHead(status, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -22,10 +22,11 @@ function send(response, status, type, body) {
 
 createServer((request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
-  const isHtml = ['/', '/map_preview.html'].includes(url.pathname);
+  const asset = url.pathname === '/' ? '/map_preview.html' : url.pathname;
+  const isHtml = previewPages.has(asset);
   if (request.method === 'GET' && (isHtml || previewModules.has(url.pathname))) {
     try {
-      const path = isHtml ? htmlPath : new URL('.' + url.pathname, import.meta.url);
+      const path = new URL('.' + asset, import.meta.url);
       send(response, 200, isHtml ? 'text/html' : 'text/javascript', readFileSync(path));
     } catch (error) {
       send(response, 500, 'text/plain', error.message);
