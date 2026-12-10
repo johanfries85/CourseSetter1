@@ -2,8 +2,13 @@ import { get_leg_lengths } from './get_leg_lengths.mjs';
 import { randomStream } from './random_stream.mjs';
 
 // Bending magnitudes in radians.
-const minAbsBendingAng = 15*Math.PI/180;
+const minAbsBendingAng = 20*Math.PI/180;
 const maxAbsBendingAng = 85*Math.PI/180;
+
+const paperScale = 10000;
+const paperMarginMetres = 300;
+const printableWidth = 0.210 * paperScale - 2 * paperMarginMetres;
+const printableHeight = 0.297 * paperScale - 2 * paperMarginMetres;
 
 // Each rule has a name, an enabled flag, and a rejects(sketch) predicate.
 const rejectionCriteria = [
@@ -35,12 +40,73 @@ const rejectionCriteria = [
     },
   },
   {
-    name: 'Course points clear non-neighbouring points and segments by more than 300 m',
+    name: 'No five consecutive bends turn in the same direction',
     enabled: true,
-    rejects: ({ points }) => violatesClearance(points, 300),
+    rejects: ({ bendingAngles }) => {
+      let previousSign = 0;
+      let consecutive = 0;
+      for (const angle of bendingAngles) {
+        const sign = Math.sign(angle);
+        consecutive = sign === 0 ? 0 : sign === previousSign ? consecutive + 1 : 1;
+        if (consecutive >= 5) return true;
+        previousSign = sign;
+      }
+      return false;
+    },
+  },
+  {
+    name: 'Course points clear non-neighbouring points and segments by more than 400 m',
+    enabled: true,
+    rejects: ({ points }) => violatesClearance(points, 400),
+  },
+  {
+    name: `Course fits on A4 at 1:${paperScale} with ${paperMarginMetres} m margins`,
+    enabled: false,
+    rejects: ({ points }) => !fitsRectangle(points, printableWidth, printableHeight),
   },
 ];
 const maxSketchAttempts = 10000;
+
+function fitsRectangle(points, width, height) {
+  const tolerance = 1e-8;
+  const diagonal = Math.hypot(width, height);
+  const angles = [0];
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const dx = points[j].x - points[i].x;
+      const dy = points[j].y - points[i].y;
+      const distance = Math.hypot(dx, dy);
+      if (distance > diagonal + tolerance) return false;
+      const direction = Math.atan2(dy, dx);
+      // Feasibility can change only when a pair's projection reaches a side length.
+      // Projections use absolute distances, so these angles also cover their π shifts.
+      if (distance >= width) {
+        const offset = Math.acos(width / distance);
+        angles.push(direction - offset, direction + offset);
+      }
+      if (distance >= height) {
+        const offset = Math.acos(height / distance);
+        angles.push(direction - Math.PI / 2 - offset, direction - Math.PI / 2 + offset);
+      }
+    }
+  }
+
+  return angles.some(angle => {
+    const cosine = Math.cos(angle);
+    const sine = Math.sin(angle);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const { x, y } of points) {
+      const rotatedX = x * cosine + y * sine;
+      const rotatedY = -x * sine + y * cosine;
+      minX = Math.min(minX, rotatedX);
+      maxX = Math.max(maxX, rotatedX);
+      minY = Math.min(minY, rotatedY);
+      maxY = Math.max(maxY, rotatedY);
+      if (maxX - minX > width + tolerance || maxY - minY > height + tolerance) return false;
+    }
+    return true;
+  });
+}
 
 function violatesClearance(points, clearance) {
   const limitSquared = clearance ** 2;
