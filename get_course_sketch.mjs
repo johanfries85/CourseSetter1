@@ -8,6 +8,33 @@ const maxAbsBendingAng = 85*Math.PI/180;
 // Each rule has a name, an enabled flag, and a rejects(sketch) predicate.
 const rejectionCriteria = [
   {
+    name: 'Every three-leg sequence has two bends over 30° or a net bend over 60°',
+    enabled: true,
+    rejects: ({ bendingAngles }) => {
+      const individualMinimum = 30 * Math.PI / 180;
+      const netMinimum = 60 * Math.PI / 180;
+      for (let i = 1; i < bendingAngles.length; i++) {
+        const first = bendingAngles[i - 1];
+        const second = bendingAngles[i];
+        const bothLarge = Math.abs(first) > individualMinimum && Math.abs(second) > individualMinimum;
+        if (!bothLarge && Math.abs(first + second) <= netMinimum) return true;
+      }
+      return false;
+    },
+  },
+  {
+    name: 'Every four-leg sequence has a bend over 60°',
+    enabled: true,
+    rejects: ({ bendingAngles }) => {
+      const minimum = 60 * Math.PI / 180;
+      for (let i = 2; i < bendingAngles.length; i++) {
+        if (Math.max(Math.abs(bendingAngles[i - 2]), Math.abs(bendingAngles[i - 1]),
+          Math.abs(bendingAngles[i])) <= minimum) return true;
+      }
+      return false;
+    },
+  },
+  {
     name: 'Course points clear non-neighbouring points and segments by more than 300 m',
     enabled: true,
     rejects: ({ points }) => violatesClearance(points, 300),
