@@ -63,6 +63,8 @@ const rejectionCriteria = [
 
 const maxCutAttempts = 10000;
 
+export class LegLengthAttemptsExhaustedError extends RangeError {}
+
 /** Return the seeded control-to-control leg lengths in running order, in metres. */
 export function get_leg_lengths(seed) {
   if (!Number.isSafeInteger(seed)) throw new TypeError('The seed must be a safe integer.');
@@ -90,5 +92,6 @@ export function get_leg_lengths(seed) {
     if (!activeCriteria.some(criterion => criterion.rejects(candidate))) return legLengths;
   }
   const ruleNames = activeCriteria.map(criterion => criterion.name).join(', ');
-  throw new RangeError(`No valid leg lengths after ${maxCutAttempts} attempts. Active criteria: ${ruleNames}.`);
+  throw new LegLengthAttemptsExhaustedError(
+    `No valid leg lengths after ${maxCutAttempts} attempts. Active criteria: ${ruleNames}.`);
 }

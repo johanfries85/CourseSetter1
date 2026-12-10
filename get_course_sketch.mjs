@@ -1,4 +1,4 @@
-import { get_leg_lengths } from './get_leg_lengths.mjs';
+import { get_leg_lengths, LegLengthAttemptsExhaustedError } from './get_leg_lengths.mjs';
 import { randomStream } from './random_stream.mjs';
 
 // Bending magnitudes in radians.
@@ -241,15 +241,30 @@ function violatesClearance(points, clearance) {
 
 /** Return a seeded sketch in metres, with headings and bends in radians. */
 export function get_course_sketch(seed) {
+  if (!Number.isSafeInteger(seed)) throw new TypeError('The seed must be a safe integer.');
+  if (!(0 <= minAbsBendingAng && minAbsBendingAng <= maxAbsBendingAng && maxAbsBendingAng <= Math.PI)) {
+    throw new RangeError('Bending magnitude bounds must be ordered and lie between 0 and π.');
+  }
+  const retryRandom = randomStream(BigInt(seed) ^ 0xa0761d6478bd642fn);
+  let attemptSeed = seed;
+  while (true) {
+    try {
+      const sketch = tryCourseSketch(attemptSeed);
+      if (sketch) return sketch;
+    } catch (error) {
+      if (!(error instanceof LegLengthAttemptsExhaustedError)) throw error;
+    }
+    attemptSeed = retryRandom() * 2 ** 53;
+  }
+}
+
+function tryCourseSketch(seed) {
   const legLengths = get_leg_lengths(seed);
   const courseLength = legLengths.reduce((total, length) => total + length, 0);
   const probCross = Math.max(0, Math.min(1,
     (courseLength - crossingPossibleLength) / (crossingCertainLength - crossingPossibleLength)));
   const crossingRandom = randomStream(BigInt(seed) ^ 0x94d049bb133111ebn);
   const hasCrossing = crossingRandom() < probCross;
-  if (!(0 <= minAbsBendingAng && minAbsBendingAng <= maxAbsBendingAng && maxAbsBendingAng <= Math.PI)) {
-    throw new RangeError('Bending magnitude bounds must be ordered and lie between 0 and π.');
-  }
   // Use a separate seeded stream for bends so the cut draws do not share their random values.
   const random = randomStream(BigInt(seed) ^ 0xd1b54a32d192ed03n);
   function trySketches(criteria, crossingRequired, usedFallback) {
@@ -271,13 +286,7 @@ export function get_course_sketch(seed) {
     const crossingSketch = trySketches(rejectionCriteriaCrossingRequired, true, false);
     if (crossingSketch) return crossingSketch;
   }
-  const sketch = trySketches(rejectionCriteriaCrossingNotRequired, false, hasCrossing);
-  if (sketch) return sketch;
-
-  const ruleNames = rejectionCriteriaCrossingNotRequired.filter(criterion => criterion.enabled)
-    .map(criterion => criterion.name).join(', ');
-  const attempts = hasCrossing ? 2 * maxSketchAttempts : maxSketchAttempts;
-  throw new RangeError(`No valid course sketch after ${attempts} attempts. Final round criteria: ${ruleNames}.`);
+  return trySketches(rejectionCriteriaCrossingNotRequired, false, hasCrossing);
 }
 
 function findMiddleBend(legLengths, courseLength) {
