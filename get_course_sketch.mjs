@@ -13,65 +13,55 @@ const courseFitRadiusMetres = 1500;
 
 // Each rule has a name, an enabled flag, and a rejects(sketch) predicate.
 const rejectionCriteria = [
-  {
-    name: 'Every three-leg sequence has two bends over 30° or a net bend over 60°',
-    enabled: true,
-    rejects: ({ bendingAngles }) => {
-      const individualMinimum = 30 * Math.PI / 180;
-      const netMinimum = 60 * Math.PI / 180;
-      for (let i = 1; i < bendingAngles.length; i++) {
-        const first = bendingAngles[i - 1];
-        const second = bendingAngles[i];
-        const bothLarge = Math.abs(first) > individualMinimum && Math.abs(second) > individualMinimum;
-        if (!bothLarge && Math.abs(first + second) <= netMinimum) return true;
-      }
-      return false;
-    },
-  },
-  {
-    name: 'Every four-leg sequence has a bend over 60°',
-    enabled: true,
-    rejects: ({ bendingAngles }) => {
-      const minimum = 60 * Math.PI / 180;
-      for (let i = 2; i < bendingAngles.length; i++) {
-        if (Math.max(Math.abs(bendingAngles[i - 2]), Math.abs(bendingAngles[i - 1]),
-          Math.abs(bendingAngles[i])) <= minimum) return true;
-      }
-      return false;
-    },
-  },
-  {
-    name: 'No five consecutive bends turn in the same direction',
-    enabled: true,
-    rejects: ({ bendingAngles }) => {
-      let previousSign = 0;
-      let consecutive = 0;
-      for (const angle of bendingAngles) {
-        const sign = Math.sign(angle);
-        consecutive = sign === 0 ? 0 : sign === previousSign ? consecutive + 1 : 1;
-        if (consecutive >= 5) return true;
-        previousSign = sign;
-      }
-      return false;
-    },
-  },
-  {
-    name: 'Course points clear non-neighbouring points and segments by more than 400 m',
-    enabled: true,
-    rejects: ({ points }) => violatesClearance(points, 400),
-  },
-  {
-    name: `Course fits in a circle of radius ${courseFitRadiusMetres} m`,
-    enabled: true,
-    rejects: ({ points }) => !fitsCircle(points, courseFitRadiusMetres),
-  },
-  {
-    name: `Course fits on A4 at 1:${paperScale} with ${paperMarginMetres} m margins`,
-    enabled: false,
-    rejects: ({ points }) => !fitsRectangle(points, printableWidth, printableHeight),
-  },
+  { name: 'Every three-leg sequence has two bends over 30° or a net bend over 60°',
+    enabled: true, rejects: ({ bendingAngles }) => hasWeakThreeLegSequence(bendingAngles), },
+  { name: 'Every four-leg sequence has a bend over 60°',
+    enabled: true, rejects: ({ bendingAngles }) => hasWeakFourLegSequence(bendingAngles), },
+  { name: 'No five consecutive bends turn in the same direction',
+    enabled: true, rejects: ({ bendingAngles }) => hasFiveBendsInSameDirection(bendingAngles), },
+  { name: 'Course points clear non-neighbouring points and segments by more than 400 m',
+    enabled: true, rejects: ({ points }) => violatesClearance(points, 400), },
+  { name: `Course fits in a circle of radius ${courseFitRadiusMetres} m`,
+    enabled: true, rejects: ({ points }) => !fitsCircle(points, courseFitRadiusMetres), },
+  { name: `Course fits on A4 at 1:${paperScale} with ${paperMarginMetres} m margins`,
+    enabled: false, rejects: ({ points }) => !fitsRectangle(points, printableWidth, printableHeight), },
 ];
 const maxSketchAttempts = 10000;
+
+function hasWeakThreeLegSequence(bendingAngles) {
+  const individualMinimum = 30 * Math.PI / 180;
+  const netMinimum = 60 * Math.PI / 180;
+  for (let i = 1; i < bendingAngles.length; i++) {
+    const first = bendingAngles[i - 1];
+    const second = bendingAngles[i];
+    const bothLarge = Math.abs(first) > individualMinimum && Math.abs(second) > individualMinimum;
+    if (!bothLarge && Math.abs(first + second) <= netMinimum) return true;
+  }
+  return false;
+}
+
+function hasWeakFourLegSequence(bendingAngles) {
+  const minimum = 60 * Math.PI / 180;
+  for (let i = 2; i < bendingAngles.length; i++) {
+    if (Math.max(Math.abs(bendingAngles[i - 2]), Math.abs(bendingAngles[i - 1]),
+      Math.abs(bendingAngles[i])) <= minimum) return true;
+  }
+  return false;
+}
+
+function hasFiveBendsInSameDirection(bendingAngles) {
+  let previousSign = 0;
+  let consecutive = 0;
+  for (const angle of bendingAngles) {
+    const sign = Math.sign(angle);
+    if (sign === 0) consecutive = 0;
+    else if (sign === previousSign) consecutive++;
+    else consecutive = 1;
+    if (consecutive >= 5) return true;
+    previousSign = sign;
+  }
+  return false;
+}
 
 function fitsCircle(points, radius) {
   const tolerance = 1e-8;
