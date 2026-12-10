@@ -51,7 +51,7 @@
 <script type="module">
   import { get_leg_lengths, legLengthParameters } from './get_leg_lengths.mjs';
 
-  const { maxCourseLengthMeters } = legLengthParameters;
+  const { maxCourseLength } = legLengthParameters;
   const batchSize = 12;
 
   const seedBatch = document.querySelector('#seed-batch');
@@ -88,7 +88,7 @@
     const line = element('div', 'line');
     line.setAttribute('aria-hidden', 'true');
     const track = element('div', 'track');
-    track.style.width = 100 * courseLengthMeters / maxCourseLengthMeters + '%';
+    track.style.width = 100 * courseLengthMeters / maxCourseLength + '%';
     const longest = element('span', 'longest-segment');
     track.append(longest);
     const lengths = element('div', 'lengths');

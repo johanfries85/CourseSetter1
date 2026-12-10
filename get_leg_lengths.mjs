@@ -1,11 +1,9 @@
 export const legLengthParameters = Object.freeze({
-  minCourseLengthMeters: 5000,
-  maxCourseLengthMeters: 9000,
+  minCourseLength: 5000,
+  maxCourseLength: 9000,
   minNbControls: 6,
   maxNbControls: 8,
   minLegLength: 200,
-  minLengthOfLongestLegMeters: 1300,
-  maxLengthOfLongestLegMeters: 2400,
 });
 
 function randomStream(seed) {
@@ -23,28 +21,20 @@ function randomStream(seed) {
 export function get_leg_lengths(seed) {
   if (!Number.isSafeInteger(seed)) throw new TypeError('The seed must be a safe integer.');
   const {
-    minCourseLengthMeters, maxCourseLengthMeters, minNbControls, maxNbControls,
-    minLegLength, minLengthOfLongestLegMeters, maxLengthOfLongestLegMeters,
+    minCourseLength: minCourseLength, maxCourseLength: maxCourseLength, minNbControls: minNbControls, maxNbControls: maxNbControls,
+    minLegLength: minLegLength,
   } = legLengthParameters;
   const random = randomStream(seed);
-  const courseLengthMeters = minCourseLengthMeters + (maxCourseLengthMeters - minCourseLengthMeters) * random();
+  const courseLength = minCourseLength + (maxCourseLength - minCourseLength) * random();
   const nbControls = minNbControls + Math.floor(random() * (maxNbControls - minNbControls + 1));
   const nbLegs = nbControls - 1;
-  const extraLength = courseLengthMeters - nbLegs * minLegLength;
-  if (extraLength < 0 || courseLengthMeters > nbLegs * maxLengthOfLongestLegMeters ||
-      minLegLength + extraLength < minLengthOfLongestLegMeters ||
-      minLengthOfLongestLegMeters > maxLengthOfLongestLegMeters) {
-    throw new RangeError('The drawn total and control count cannot meet the leg-length limits.');
+  const extraLength = courseLength - nbLegs * minLegLength;
+  if (extraLength < 0) {
+    throw new RangeError('The drawn total cannot fit the minimum length of every leg.');
   }
 
-  // Redraw the cuts while holding the total and the number of legs fixed.
-  for (let attempt = 0; attempt < 10000; attempt++) {
-    const cuts = Array.from({ length: nbLegs - 1 }, () => extraLength * random());
-    cuts.sort((a, b) => a - b);
-    cuts.push(extraLength);
-    const legLengths = cuts.map((cut, index) => minLegLength + (cut - (cuts[index - 1] ?? 0)));
-    const longest = Math.max(...legLengths);
-    if (longest >= minLengthOfLongestLegMeters && longest <= maxLengthOfLongestLegMeters) return legLengths;
-  }
-  throw new RangeError('No valid set of leg lengths was found within 10,000 attempts.');
+  const cuts = Array.from({ length: nbLegs - 1 }, () => extraLength * random());
+  cuts.sort((a, b) => a - b);
+  cuts.push(extraLength);
+  return cuts.map((cut, index) => minLegLength + (cut - (cuts[index - 1] ?? 0)));
 }
