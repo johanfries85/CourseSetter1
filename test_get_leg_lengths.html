@@ -49,10 +49,9 @@
   </section>
 </main>
 <script type="module">
-  import { courseParameters } from './course_parameters.mjs';
-  import { get_leg_lengths } from './get_leg_lengths.mjs';
+  import { get_leg_lengths, legLengthParameters } from './get_leg_lengths.mjs';
 
-  const { maxCourseLengthMeters } = courseParameters;
+  const { maxCourseLengthMeters } = legLengthParameters;
   const batchSize = 12;
 
   const seedBatch = document.querySelector('#seed-batch');
