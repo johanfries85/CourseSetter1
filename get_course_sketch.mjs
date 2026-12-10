@@ -9,6 +9,7 @@ const paperScale = 10000;
 const paperMarginMetres = 300;
 const printableWidth = 0.210 * paperScale - 2 * paperMarginMetres;
 const printableHeight = 0.297 * paperScale - 2 * paperMarginMetres;
+const courseFitRadiusMetres = 1500;
 
 // Each rule has a name, an enabled flag, and a rejects(sketch) predicate.
 const rejectionCriteria = [
@@ -60,12 +61,48 @@ const rejectionCriteria = [
     rejects: ({ points }) => violatesClearance(points, 400),
   },
   {
+    name: `Course fits in a circle of radius ${courseFitRadiusMetres} m`,
+    enabled: true,
+    rejects: ({ points }) => !fitsCircle(points, courseFitRadiusMetres),
+  },
+  {
     name: `Course fits on A4 at 1:${paperScale} with ${paperMarginMetres} m margins`,
     enabled: false,
     rejects: ({ points }) => !fitsRectangle(points, printableWidth, printableHeight),
   },
 ];
 const maxSketchAttempts = 10000;
+
+function fitsCircle(points, radius) {
+  const tolerance = 1e-8;
+  const radiusSquared = radius ** 2;
+  const limitSquared = (radius + tolerance) ** 2;
+  const coversPoints = (x, y) => points.every(point =>
+    (point.x - x) ** 2 + (point.y - y) ** 2 <= limitSquared);
+
+  if (coversPoints(points[0].x, points[0].y)) return true;
+  // A feasible centre must lie within radius of every point. If the first
+  // point itself is infeasible, the common region has a pairwise boundary intersection.
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const { x, y } = points[i];
+      const dx = points[j].x - x;
+      const dy = points[j].y - y;
+      const distance = Math.hypot(dx, dy);
+      if (distance > 2 * (radius + tolerance)) return false;
+      if (distance === 0) continue;
+      const offset = Math.sqrt(Math.max(0, radiusSquared - (distance / 2) ** 2));
+      const midX = x + dx / 2;
+      const midY = y + dy / 2;
+      const offsetX = -dy / distance * offset;
+      const offsetY = dx / distance * offset;
+      if (coversPoints(midX + offsetX, midY + offsetY) || coversPoints(midX - offsetX, midY - offsetY)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 function fitsRectangle(points, width, height) {
   const tolerance = 1e-8;
