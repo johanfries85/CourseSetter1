@@ -14,28 +14,56 @@ const courseFitRadiusMetres = 1500;
 const crossingPossibleLength = 4000;
 const crossingCertainLength = 12000;
 
-// Each rule has a name, an enabled flag, and a rejects(sketch) predicate.
-const rejectionCriteria = [
-  { name: 'Course matches the seeded crossing decision',
-    enabled: true, rejects: ({ points, hasCrossing }) => containsCrossing(points) !== hasCrossing, },
-  { name: 'No crossing across the first leg',
-    enabled: true, rejects: ({ points }) => legHasCrossing(points, 0), },
-  { name: 'No crossing across the second leg',
-    enabled: true, rejects: ({ points }) => legHasCrossing(points, 1), },
-  { name: 'No crossing across the last leg',
-    enabled: true, rejects: ({ points }) => legHasCrossing(points, points.length - 2), },
-  { name: 'Every three-leg sequence has two bends over 30° or a net bend over 60°',
-    enabled: false, rejects: ({ bendingAngles }) => hasWeakThreeLegSequence(bendingAngles), },
-  { name: 'Every four-leg sequence has a bend over 60°',
-    enabled: false, rejects: ({ bendingAngles }) => hasWeakFourLegSequence(bendingAngles), },
-  { name: 'No five consecutive bends turn in the same direction',
-    enabled: false, rejects: ({ bendingAngles }) => hasFiveBendsInSameDirection(bendingAngles), },
-  { name: 'Course points clear non-neighbouring points and segments by more than 400 m',
-    enabled: true, rejects: ({ points }) => violatesClearance(points, 400), },
-  { name: `Course fits in a circle of radius ${courseFitRadiusMetres} m`,
-    enabled: false, rejects: ({ points }) => !fitsCircle(points, courseFitRadiusMetres), },
-  { name: `Course fits on A4 at 1:${paperScale} with ${paperMarginMetres} m margins`,
-    enabled: false, rejects: ({ points }) => !fitsRectangle(points, printableWidth, printableHeight), },
+const sketchRules = {
+  requireCrossing: { name: 'Course crosses itself',
+    rejects: ({ points }) => !containsCrossing(points) },
+  crossingAngle: { name: 'Every crossing angle is at least 45°',
+    rejects: ({ points }) => hasShallowCrossing(points) },
+  protectFirstLeg: { name: 'No crossing across the first leg',
+    rejects: ({ points }) => legHasCrossing(points, 0) },
+  protectSecondLeg: { name: 'No crossing across the second leg',
+    rejects: ({ points }) => legHasCrossing(points, 1) },
+  protectLastLeg: { name: 'No crossing across the last leg',
+    rejects: ({ points }) => legHasCrossing(points, points.length - 2) },
+  threeLegBends: { name: 'Every three-leg sequence has two bends over 30° or a net bend over 60°',
+    rejects: ({ bendingAngles }) => hasWeakThreeLegSequence(bendingAngles) },
+  fourLegBends: { name: 'Every four-leg sequence has a bend over 60°',
+    rejects: ({ bendingAngles }) => hasWeakFourLegSequence(bendingAngles) },
+  turnRun: { name: 'No five consecutive bends turn in the same direction',
+    rejects: ({ bendingAngles }) => hasFiveBendsInSameDirection(bendingAngles) },
+  clearance: { name: 'Course points clear non-neighbouring points and segments by more than 400 m',
+    rejects: ({ points }) => violatesClearance(points, 400) },
+  circleFit: { name: `Course fits in a circle of radius ${courseFitRadiusMetres} m`,
+    rejects: ({ points }) => !fitsCircle(points, courseFitRadiusMetres) },
+  paperFit: { name: `Course fits on A4 at 1:${paperScale} with ${paperMarginMetres} m margins`,
+    rejects: ({ points }) => !fitsRectangle(points, printableWidth, printableHeight) },
+};
+
+const rejectionCriteriaCrossingRequired = [
+  { ...sketchRules.requireCrossing, enabled: true },
+  { ...sketchRules.crossingAngle, enabled: true },
+  { ...sketchRules.protectFirstLeg, enabled: true },
+  { ...sketchRules.protectSecondLeg, enabled: true },
+  { ...sketchRules.protectLastLeg, enabled: true },
+  { ...sketchRules.threeLegBends, enabled: false },
+  { ...sketchRules.fourLegBends, enabled: false },
+  { ...sketchRules.turnRun, enabled: false },
+  { ...sketchRules.clearance, enabled: true },
+  { ...sketchRules.circleFit, enabled: false },
+  { ...sketchRules.paperFit, enabled: false },
+];
+
+const rejectionCriteriaCrossingNotRequired = [
+  { ...sketchRules.crossingAngle, enabled: true },
+  { ...sketchRules.protectFirstLeg, enabled: true },
+  { ...sketchRules.protectSecondLeg, enabled: true },
+  { ...sketchRules.protectLastLeg, enabled: true },
+  { ...sketchRules.threeLegBends, enabled: true },
+  { ...sketchRules.fourLegBends, enabled: true },
+  { ...sketchRules.turnRun, enabled: true },
+  { ...sketchRules.clearance, enabled: true },
+  { ...sketchRules.circleFit, enabled: true },
+  { ...sketchRules.paperFit, enabled: false },
 ];
 const maxSketchAttempts = 10000;
 
@@ -48,13 +76,32 @@ function containsCrossing(points) {
 
 function legHasCrossing(points, legIndex, firstOtherLeg = 0) {
   if (legIndex < 0 || legIndex + 1 >= points.length) return false;
-  const side = (a, b, point) => Math.sign(
-    (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x));
   const a = points[legIndex], b = points[legIndex + 1];
   for (let j = firstOtherLeg; j + 1 < points.length; j++) {
     if (Math.abs(j - legIndex) < 2) continue;
-    const c = points[j], d = points[j + 1];
-    if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true;
+    if (segmentsCross(a, b, points[j], points[j + 1])) return true;
+  }
+  return false;
+}
+
+function segmentsCross(a, b, c, d) {
+  const side = (start, end, point) => Math.sign(
+    (end.x - start.x) * (point.y - start.y) - (end.y - start.y) * (point.x - start.x));
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+
+function hasShallowCrossing(points) {
+  for (let i = 0; i + 3 < points.length; i++) {
+    const a = points[i], b = points[i + 1];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    for (let j = i + 2; j + 1 < points.length; j++) {
+      const c = points[j], d = points[j + 1];
+      const otherX = d.x - c.x, otherY = d.y - c.y;
+      const dot = dx * otherX + dy * otherY;
+      const cross = dx * otherY - dy * otherX;
+      // The smaller angle is below 45° when its sine is smaller than its cosine.
+      if (Math.abs(cross) < Math.abs(dot) && segmentsCross(a, b, c, d)) return true;
+    }
   }
   return false;
 }
@@ -200,24 +247,37 @@ export function get_course_sketch(seed) {
     (courseLength - crossingPossibleLength) / (crossingCertainLength - crossingPossibleLength)));
   const crossingRandom = randomStream(BigInt(seed) ^ 0x94d049bb133111ebn);
   const hasCrossing = crossingRandom() < probCross;
-  const doesTendRight = hasCrossing && crossingRandom() < 0.5;
-  const probPositiveBend = hasCrossing ? (doesTendRight ? 1 / 3 : 2 / 3) : 1 / 2;
-  const middleBend = hasCrossing ? findMiddleBend(legLengths, courseLength) : -1;
   if (!(0 <= minAbsBendingAng && minAbsBendingAng <= maxAbsBendingAng && maxAbsBendingAng <= Math.PI)) {
     throw new RangeError('Bending magnitude bounds must be ordered and lie between 0 and π.');
   }
   // Use a separate seeded stream for bends so the cut draws do not share their random values.
   const random = randomStream(BigInt(seed) ^ 0xd1b54a32d192ed03n);
-  const activeCriteria = rejectionCriteria.filter(criterion => criterion.enabled);
-  for (let attempt = 0; attempt < maxSketchAttempts; attempt++) {
-    const sketch = {
-      ...drawSketch(legLengths, random, probPositiveBend, middleBend, doesTendRight),
-      courseLength, probCross, hasCrossing, doesTendRight,
-    };
-    if (!activeCriteria.some(criterion => criterion.rejects(sketch))) return sketch;
+  function trySketches(criteria, crossingRequired, usedFallback) {
+    const activeCriteria = criteria.filter(criterion => criterion.enabled);
+    const doesTendRight = crossingRequired && crossingRandom() < 0.5;
+    const probPositiveBend = crossingRequired ? (doesTendRight ? 1 / 3 : 2 / 3) : 1 / 2;
+    const middleBend = crossingRequired ? findMiddleBend(legLengths, courseLength) : -1;
+    for (let attempt = 0; attempt < maxSketchAttempts; attempt++) {
+      const sketch = {
+        ...drawSketch(legLengths, random, probPositiveBend, middleBend, doesTendRight),
+        courseLength, probCross, hasCrossing, doesTendRight, usedFallback,
+      };
+      if (!activeCriteria.some(criterion => criterion.rejects(sketch))) return sketch;
+    }
+    return null;
   }
-  const ruleNames = activeCriteria.map(criterion => criterion.name).join(', ');
-  throw new RangeError(`No valid course sketch after ${maxSketchAttempts} attempts. Active criteria: ${ruleNames}.`);
+
+  if (hasCrossing) {
+    const crossingSketch = trySketches(rejectionCriteriaCrossingRequired, true, false);
+    if (crossingSketch) return crossingSketch;
+  }
+  const sketch = trySketches(rejectionCriteriaCrossingNotRequired, false, hasCrossing);
+  if (sketch) return sketch;
+
+  const ruleNames = rejectionCriteriaCrossingNotRequired.filter(criterion => criterion.enabled)
+    .map(criterion => criterion.name).join(', ');
+  const attempts = hasCrossing ? 2 * maxSketchAttempts : maxSketchAttempts;
+  throw new RangeError(`No valid course sketch after ${attempts} attempts. Final round criteria: ${ruleNames}.`);
 }
 
 function findMiddleBend(legLengths, courseLength) {
