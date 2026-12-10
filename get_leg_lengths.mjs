@@ -1,8 +1,8 @@
 export const legLengthParameters = Object.freeze({
   minCourseLength: 5000,
   maxCourseLength: 9000,
-  minNbControls: 6,
-  maxNbControls: 8,
+  typicalLegLength: 800,
+  pertNbLegsFactor: 0.2,
   minLegLength: 200,
 });
 
@@ -21,13 +21,14 @@ function randomStream(seed) {
 export function get_leg_lengths(seed) {
   if (!Number.isSafeInteger(seed)) throw new TypeError('The seed must be a safe integer.');
   const {
-    minCourseLength: minCourseLength, maxCourseLength: maxCourseLength, minNbControls: minNbControls, maxNbControls: maxNbControls,
-    minLegLength: minLegLength,
+    minCourseLength, maxCourseLength, typicalLegLength, pertNbLegsFactor, minLegLength,
   } = legLengthParameters;
   const random = randomStream(seed);
   const courseLength = minCourseLength + (maxCourseLength - minCourseLength) * random();
-  const nbControls = minNbControls + Math.floor(random() * (maxNbControls - minNbControls + 1));
-  const nbLegs = nbControls - 1;
+  const approxNbLegs = courseLength / typicalLegLength;
+  const pertNbLegs = pertNbLegsFactor * (2 * random() - 1);
+  const unconstrNbLegs = Math.round(approxNbLegs + pertNbLegs);
+  const nbLegs = Math.max(1, unconstrNbLegs);
   const extraLength = courseLength - nbLegs * minLegLength;
   if (extraLength < 0) {
     throw new RangeError('The drawn total cannot fit the minimum length of every leg.');

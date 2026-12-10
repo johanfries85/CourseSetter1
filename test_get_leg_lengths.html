@@ -76,13 +76,13 @@
   function renderRealization(seed) {
     const legLengths = get_leg_lengths(seed);
     const courseLengthMeters = legLengths.reduce((total, length) => total + length, 0);
-    const nbControls = legLengths.length + 1;
+    const nbLegs = legLengths.length;
     const longestIndex = legLengths.indexOf(Math.max(...legLengths));
     const row = element('li', 'row');
     const metadata = element('div', 'row-meta');
     metadata.append(
       element('strong', '', 'Seed ' + seed),
-      element('small', '', nbControls + ' controls · ' + courseLengthMeters.toFixed(0) + ' m'),
+      element('small', '', nbLegs + (nbLegs === 1 ? ' leg · ' : ' legs · ') + courseLengthMeters.toFixed(0) + ' m'),
     );
     const details = element('div', '');
     const line = element('div', 'line');
