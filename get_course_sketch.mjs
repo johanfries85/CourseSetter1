@@ -5,6 +5,42 @@ import { randomStream } from './random_stream.mjs';
 const minAbsBendingAng = 15*Math.PI/180;
 const maxAbsBendingAng = 85*Math.PI/180;
 
+// Each rule has a name, an enabled flag, and a rejects(sketch) predicate.
+const rejectionCriteria = [
+  {
+    name: 'Course points clear non-neighbouring points and segments by more than 300 m',
+    enabled: true,
+    rejects: ({ points }) => violatesClearance(points, 300),
+  },
+];
+const maxSketchAttempts = 10000;
+
+function violatesClearance(points, clearance) {
+  const limitSquared = clearance ** 2;
+  for (const [i, point] of points.entries()) {
+    for (let j = i + 3; j < points.length; j++) {
+      const other = points[j];
+      if ((point.x - other.x) ** 2 + (point.y - other.y) ** 2 <= limitSquared) return true;
+    }
+
+    for (let j = 0; j + 1 < points.length; j++) {
+      // Exempt segments incident to the point or either of its two neighbours on each side.
+      if (j >= i - 3 && j <= i + 2) continue;
+      const start = points[j];
+      const end = points[j + 1];
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const offsetX = point.x - start.x;
+      const offsetY = point.y - start.y;
+      const segmentLengthSquared = dx ** 2 + dy ** 2;
+      const projection = segmentLengthSquared ? (offsetX * dx + offsetY * dy) / segmentLengthSquared : 0;
+      const fraction = Math.max(0, Math.min(1, projection));
+      if ((offsetX - fraction * dx) ** 2 + (offsetY - fraction * dy) ** 2 <= limitSquared) return true;
+    }
+  }
+  return false;
+}
+
 /** Return a seeded sketch in metres, with headings and bends in radians. */
 export function get_course_sketch(seed) {
   const legLengths = get_leg_lengths(seed);
@@ -13,6 +49,16 @@ export function get_course_sketch(seed) {
   }
   // Use a separate seeded stream for bends so the cut draws do not share their random values.
   const random = randomStream(BigInt(seed) ^ 0xd1b54a32d192ed03n);
+  const activeCriteria = rejectionCriteria.filter(criterion => criterion.enabled);
+  for (let attempt = 0; attempt < maxSketchAttempts; attempt++) {
+    const sketch = drawSketch(legLengths, random);
+    if (!activeCriteria.some(criterion => criterion.rejects(sketch))) return sketch;
+  }
+  const ruleNames = activeCriteria.map(criterion => criterion.name).join(', ');
+  throw new RangeError(`No valid course sketch after ${maxSketchAttempts} attempts. Active criteria: ${ruleNames}.`);
+}
+
+function drawSketch(legLengths, random) {
   const bendingAngles = [];
   const legDirections = [0];
   for (let i = 1; i < legLengths.length; i++) {
