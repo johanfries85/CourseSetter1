@@ -44,6 +44,17 @@ const rejectionCriteria = [
     rejects: ({ legLengths }) => Math.max(...legLengths) > 2400,
   },
   {
+    name: 'Every four consecutive legs have a longest leg at least twice as long as the shortest',
+    enabled: false,
+    rejects: ({ legLengths }) => {
+      for (let start = 0; start + 4 <= legLengths.length; start++) {
+        const window = legLengths.slice(start, start + 4);
+        if (Math.max(...window) < 2 * Math.min(...window)) return true;
+      }
+      return false;
+    },
+  },
+  {
     name: 'Longest leg is at least 1300 m',
     enabled: false,
     rejects: ({ legLengths }) => Math.max(...legLengths) < 1300,
