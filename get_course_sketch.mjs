@@ -11,22 +11,53 @@ const printableWidth = 0.210 * paperScale - 2 * paperMarginMetres;
 const printableHeight = 0.297 * paperScale - 2 * paperMarginMetres;
 const courseFitRadiusMetres = 1500;
 
+const crossingPossibleLength = 4000;
+const crossingCertainLength = 12000;
+
 // Each rule has a name, an enabled flag, and a rejects(sketch) predicate.
 const rejectionCriteria = [
+  { name: 'Course matches the seeded crossing decision',
+    enabled: true, rejects: ({ points, hasCrossing }) => containsCrossing(points) !== hasCrossing, },
+  { name: 'No crossing across the first leg',
+    enabled: true, rejects: ({ points }) => legHasCrossing(points, 0), },
+  { name: 'No crossing across the second leg',
+    enabled: true, rejects: ({ points }) => legHasCrossing(points, 1), },
+  { name: 'No crossing across the last leg',
+    enabled: true, rejects: ({ points }) => legHasCrossing(points, points.length - 2), },
   { name: 'Every three-leg sequence has two bends over 30° or a net bend over 60°',
-    enabled: true, rejects: ({ bendingAngles }) => hasWeakThreeLegSequence(bendingAngles), },
+    enabled: false, rejects: ({ bendingAngles }) => hasWeakThreeLegSequence(bendingAngles), },
   { name: 'Every four-leg sequence has a bend over 60°',
-    enabled: true, rejects: ({ bendingAngles }) => hasWeakFourLegSequence(bendingAngles), },
+    enabled: false, rejects: ({ bendingAngles }) => hasWeakFourLegSequence(bendingAngles), },
   { name: 'No five consecutive bends turn in the same direction',
-    enabled: true, rejects: ({ bendingAngles }) => hasFiveBendsInSameDirection(bendingAngles), },
+    enabled: false, rejects: ({ bendingAngles }) => hasFiveBendsInSameDirection(bendingAngles), },
   { name: 'Course points clear non-neighbouring points and segments by more than 400 m',
     enabled: true, rejects: ({ points }) => violatesClearance(points, 400), },
   { name: `Course fits in a circle of radius ${courseFitRadiusMetres} m`,
-    enabled: true, rejects: ({ points }) => !fitsCircle(points, courseFitRadiusMetres), },
+    enabled: false, rejects: ({ points }) => !fitsCircle(points, courseFitRadiusMetres), },
   { name: `Course fits on A4 at 1:${paperScale} with ${paperMarginMetres} m margins`,
     enabled: false, rejects: ({ points }) => !fitsRectangle(points, printableWidth, printableHeight), },
 ];
 const maxSketchAttempts = 10000;
+
+function containsCrossing(points) {
+  for (let i = 0; i + 3 < points.length; i++) {
+    if (legHasCrossing(points, i, i + 2)) return true;
+  }
+  return false;
+}
+
+function legHasCrossing(points, legIndex, firstOtherLeg = 0) {
+  if (legIndex < 0 || legIndex + 1 >= points.length) return false;
+  const side = (a, b, point) => Math.sign(
+    (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x));
+  const a = points[legIndex], b = points[legIndex + 1];
+  for (let j = firstOtherLeg; j + 1 < points.length; j++) {
+    if (Math.abs(j - legIndex) < 2) continue;
+    const c = points[j], d = points[j + 1];
+    if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true;
+  }
+  return false;
+}
 
 function hasWeakThreeLegSequence(bendingAngles) {
   const individualMinimum = 30 * Math.PI / 180;
@@ -164,6 +195,14 @@ function violatesClearance(points, clearance) {
 /** Return a seeded sketch in metres, with headings and bends in radians. */
 export function get_course_sketch(seed) {
   const legLengths = get_leg_lengths(seed);
+  const courseLength = legLengths.reduce((total, length) => total + length, 0);
+  const probCross = Math.max(0, Math.min(1,
+    (courseLength - crossingPossibleLength) / (crossingCertainLength - crossingPossibleLength)));
+  const crossingRandom = randomStream(BigInt(seed) ^ 0x94d049bb133111ebn);
+  const hasCrossing = crossingRandom() < probCross;
+  const doesTendRight = hasCrossing && crossingRandom() < 0.5;
+  const probPositiveBend = hasCrossing ? (doesTendRight ? 1 / 3 : 2 / 3) : 1 / 2;
+  const middleBend = hasCrossing ? findMiddleBend(legLengths, courseLength) : -1;
   if (!(0 <= minAbsBendingAng && minAbsBendingAng <= maxAbsBendingAng && maxAbsBendingAng <= Math.PI)) {
     throw new RangeError('Bending magnitude bounds must be ordered and lie between 0 and π.');
   }
@@ -171,19 +210,45 @@ export function get_course_sketch(seed) {
   const random = randomStream(BigInt(seed) ^ 0xd1b54a32d192ed03n);
   const activeCriteria = rejectionCriteria.filter(criterion => criterion.enabled);
   for (let attempt = 0; attempt < maxSketchAttempts; attempt++) {
-    const sketch = drawSketch(legLengths, random);
+    const sketch = {
+      ...drawSketch(legLengths, random, probPositiveBend, middleBend, doesTendRight),
+      courseLength, probCross, hasCrossing, doesTendRight,
+    };
     if (!activeCriteria.some(criterion => criterion.rejects(sketch))) return sketch;
   }
   const ruleNames = activeCriteria.map(criterion => criterion.name).join(', ');
   throw new RangeError(`No valid course sketch after ${maxSketchAttempts} attempts. Active criteria: ${ruleNames}.`);
 }
 
-function drawSketch(legLengths, random) {
+function findMiddleBend(legLengths, courseLength) {
+  let distance = 0;
+  let closestGap = Infinity;
+  let closestBend = -1;
+  for (let i = 0; i + 1 < legLengths.length; i++) {
+    distance += legLengths[i];
+    const gap = Math.abs(distance - courseLength / 2);
+    if (gap < closestGap) {
+      closestGap = gap;
+      closestBend = i;
+    }
+  }
+  return closestBend;
+}
+
+function drawSketch(legLengths, random, probPositiveBend, middleBend, doesTendRight) {
   const bendingAngles = [];
   const legDirections = [0];
   for (let i = 1; i < legLengths.length; i++) {
-    const magnitude = minAbsBendingAng + (maxAbsBendingAng - minAbsBendingAng) * random();
-    const bend = random() < 0.5 ? magnitude : -magnitude;
+    const magnitudeDraw = random();
+    const signDraw = random();
+    let bend;
+    if (i - 1 === middleBend) {
+      const magnitude = (80 + 10 * magnitudeDraw) * Math.PI / 180;
+      bend = doesTendRight ? -magnitude : magnitude;
+    } else {
+      const magnitude = minAbsBendingAng + (maxAbsBendingAng - minAbsBendingAng) * magnitudeDraw;
+      bend = signDraw < probPositiveBend ? magnitude : -magnitude;
+    }
     const angle = bend === -Math.PI ? Math.PI : bend;
     bendingAngles.push(angle);
     const direction = legDirections[i - 1] + angle;
