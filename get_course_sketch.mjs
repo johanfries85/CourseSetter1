@@ -270,7 +270,7 @@ function tryCourseSketch(seed) {
   const probCross = Math.max(0, Math.min(1,
     (courseLength - crossingPossibleLength) / (crossingCertainLength - crossingPossibleLength)));
   const crossingRandom = randomStream(BigInt(seed) ^ 0x94d049bb133111ebn);
-  const hasCrossing = crossingRandom() < probCross;
+  const doTryCrossing = crossingRandom() < probCross;
   // Use a separate seeded stream for bends so the cut draws do not share their random values.
   const random = randomStream(BigInt(seed) ^ 0xd1b54a32d192ed03n);
   function trySketches(criteria, crossingRequired, usedFallback) {
@@ -281,18 +281,18 @@ function tryCourseSketch(seed) {
     for (let attempt = 0; attempt < maxSketchAttempts; attempt++) {
       const sketch = {
         ...drawSketch(legLengths, random, probPositiveBend, middleBend, doesTendRight),
-        courseLength, probCross, hasCrossing, doesTendRight, usedFallback,
+        courseLength, probCross, doTryCrossing, doesTendRight, usedFallback,
       };
       if (!activeCriteria.some(criterion => criterion.rejects(sketch))) return sketch;
     }
     return null;
   }
 
-  if (hasCrossing) {
+  if (doTryCrossing) {
     const crossingSketch = trySketches(rejectionCriteriaCrossingRequired, true, false);
     if (crossingSketch) return crossingSketch;
   }
-  return trySketches(rejectionCriteriaCrossingNotRequired, false, hasCrossing);
+  return trySketches(rejectionCriteriaCrossingNotRequired, false, doTryCrossing);
 }
 
 function findMiddleBend(legLengths, courseLength) {
