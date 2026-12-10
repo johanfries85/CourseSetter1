@@ -8,18 +8,23 @@ export const legLengthParameters = Object.freeze({
 
 const rejectionCriteria = [
   {
-    name: 'First leg is at least 600 m',
+    name: 'First leg is at least 500 m',
     enabled: true,
-    rejects: ({ legLengths: [first] }) => first < 600,
+    rejects: ({ legLengths: [first] }) => first < 500,
   },
   {
-    name: 'First two legs total 1000–1300 m',
+    name: 'First two legs total 1000–1500 m',
     enabled: true,
     rejects: ({ legLengths: [first, second] }) => {
       if (second === undefined) return true;
       const total = first + second;
-      return total < 1000 || total > 1300;
+      return total < 1000 || total > 1500;
     },
+  },
+  {
+    name: 'Each of the first four legs is at most 1300 m',
+    enabled: true,
+    rejects: ({ legLengths }) => legLengths.slice(0, 4).some(length => length > 1300),
   },
   {
     name: 'Last leg is at most 400 m',
@@ -30,6 +35,11 @@ const rejectionCriteria = [
     name: 'No leg exceeds one-third of the course length',
     enabled: true,
     rejects: ({ legLengths, courseLength }) => legLengths.some(length => length > courseLength / 3),
+  },
+  {
+    name: 'Longest leg is at most 2400 m',
+    enabled: true,
+    rejects: ({ legLengths }) => Math.max(...legLengths) > 2400,
   },
   {
     name: 'Longest leg is at least 1300 m',
