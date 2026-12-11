@@ -26,6 +26,7 @@
       <button type="submit">Generate map</button>
       <button id="next" type="button">Next map</button>
     </form>
+    <p id="map-regeneration-reminder" hidden>Using the saved map. Restore map regeneration after course testing.</p>
     <form id="course-controls" aria-label="Course controls">
       <fieldset disabled>
         <label>Course seed <input id="course-seed" type="number" min="1" max="4294967295" step="1" value="1" required></label>
@@ -45,6 +46,8 @@
     const next = document.querySelector('#next');
     const status = document.querySelector('#status');
     const canvas = document.querySelector('canvas');
+    const regenerateMap = false;
+    document.querySelector('#map-regeneration-reminder').hidden = regenerateMap;
     const courseForm = document.querySelector('#course-controls');
     const courseFields = courseForm.querySelector('fieldset');
     const courseSeed = document.querySelector('#course-seed');
@@ -56,7 +59,7 @@
     let courseMetaData;
 
     function updateNext() {
-      next.disabled = generate.disabled || !seed.validity.valid || seed.valueAsNumber >= Number(seed.max);
+      next.disabled = !regenerateMap || generate.disabled || !seed.validity.valid || seed.valueAsNumber >= Number(seed.max);
     }
 
     function traceCourse(context, pixels) {
@@ -160,6 +163,27 @@
         context.restore();
       }
 
+      const informationAreas = [
+        { rectangles: courseMetaData?.mapInformationSideStrips ?? [], color: '#315e9d' },
+        { rectangles: courseMetaData?.mapInformationCornerRectangles ?? [], color: '#b53030' },
+      ];
+      for (const { rectangles, color } of informationAreas) {
+        context.save();
+        context.fillStyle = color + '22';
+        context.strokeStyle = color;
+        context.lineWidth = 2;
+        for (const rectangle of rectangles) {
+          if (!rectangle) continue;
+          const x = center + (rectangle.left - bounds.center_x) * scale;
+          const y = center - (rectangle.top - bounds.center_y) * scale;
+          const width = (rectangle.right - rectangle.left) * scale;
+          const height = (rectangle.top - rectangle.bottom) * scale;
+          context.fillRect(x, y, width, height);
+          context.strokeRect(x, y, width, height);
+        }
+        context.restore();
+      }
+
       context.save();
       context.translate(42, canvas.height - 42);
       context.strokeStyle = '#23332a';
@@ -190,12 +214,14 @@
       seed.disabled = generate.disabled = true;
       updateNext();
       const requestedSeed = seed.valueAsNumber;
-      status.textContent = 'Generating map…';
+      status.textContent = regenerateMap ? 'Generating map…' : 'Loading saved map…';
       try {
         if (location.protocol === 'file:') {
           throw new Error('Run node map_preview_server.mjs and open http://127.0.0.1:4174/test_get_course.html.');
         }
-        const response = await fetch('/generate?seed=' + requestedSeed, { method: 'POST' });
+        const response = regenerateMap
+          ? await fetch('/generate?seed=' + requestedSeed, { method: 'POST' })
+          : await fetch('/saved-map');
         if (!response.ok) throw new Error(await response.text());
         const { csv, metadata } = await response.json();
         const [header, ...rows] = csv.trimEnd().split(/\r?\n/);
@@ -208,12 +234,14 @@
         displayedMap = { boulders, bounds: metadata.bounds };
         drawMap(displayedMap);
         const count = boulders.length;
-        status.textContent = 'Seed ' + requestedSeed + ' · ' + count.toLocaleString() + ' boulders';
+        const mapLabel = regenerateMap ? 'Seed ' + requestedSeed : 'Saved map';
+        status.textContent = mapLabel + ' · ' + count.toLocaleString() + ' boulders';
         return true;
       } catch (error) {
-        status.textContent = 'Seed ' + requestedSeed + ' failed. ' + error.message;
+        const mapLabel = regenerateMap ? 'Seed ' + requestedSeed : 'Saved map';
+        status.textContent = mapLabel + ' failed. ' + error.message;
       } finally {
-        seed.disabled = generate.disabled = false;
+        seed.disabled = generate.disabled = !regenerateMap;
         updateNext();
       }
     }
@@ -239,7 +267,7 @@
       const requestedSeed = courseSeed.valueAsNumber;
       courseFields.disabled = true;
       courseStatus.hidden = false;
-      courseStatus.textContent = 'Choosing A3 orientation…';
+      courseStatus.textContent = 'Generating course…';
       try {
         const response = await fetch('/get-course?seed=' + requestedSeed, { method: 'POST' });
         if (!response.ok) throw new Error(await response.text());
@@ -248,9 +276,7 @@
         drawMap(displayedMap);
         const orientation = metaData.isPortraitOrientation ? 'portrait' : 'landscape';
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' · A3 ' + orientation + ' at 1:10,000';
-        if (metaData.translatedCourseSketchPoints === null) {
-          courseStatus.textContent += ' · No feasible rotation within the 400 m inset.';
-        }
+        courseStatus.textContent += ' · Blue and red areas show potential space after separate course shifts.';
       } catch (error) {
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' failed. ' + error.message;
       } finally {

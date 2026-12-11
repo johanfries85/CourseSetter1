@@ -26,10 +26,28 @@ function send(response, status, type, body) {
   response.end(body);
 }
 
+function sendSavedMap(response) {
+  const csv = readFileSync(csvPath, 'utf8');
+  const metadata = JSON.parse(readFileSync(metadataPath, 'utf8'));
+  send(response, 200, 'application/json', JSON.stringify({ csv, metadata }));
+}
+
 createServer((request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
   const asset = url.pathname === '/' ? '/map_preview.html' : url.pathname;
   const isHtml = previewPages.has(asset);
+  if (request.method === 'GET' && url.pathname === '/saved-map') {
+    try {
+      sendSavedMap(response);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        send(response, 404, 'text/plain', 'No saved map. Generate one in the map preview first.');
+      } else {
+        send(response, 500, 'text/plain', error.message);
+      }
+    }
+    return;
+  }
   if (request.method === 'GET' && (isHtml || previewModules.has(url.pathname))) {
     try {
       const path = new URL('.' + asset, import.meta.url);
@@ -60,9 +78,7 @@ createServer((request, response) => {
       return;
     }
     exportMap(seed, csvPath, metadataPath);
-    const csv = readFileSync(csvPath, 'utf8');
-    const metadata = JSON.parse(readFileSync(metadataPath, 'utf8'));
-    send(response, 200, 'application/json', JSON.stringify({ csv, metadata }));
+    sendSavedMap(response);
   } catch (error) {
     send(response, 500, 'text/plain', error.message);
   }

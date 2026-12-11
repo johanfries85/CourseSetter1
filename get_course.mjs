@@ -6,6 +6,132 @@ import { randomStream } from './random_stream.mjs';
 const a3ShortSideMetres = 2970;
 const a3LongSideMetres = 4200;
 const paperMarginMetres = 400;
+const courseClearanceMetres = 400;
+const clearanceSquared = (courseClearanceMetres - 1e-6) ** 2;
+const cornerRectangleSearchStepMetres = 25;
+const minimumRectangleWidthMetres = 1000;
+const minimumRectangleHeightMetres = 600;
+
+function turn(a, b, p) {
+  return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+}
+
+function distanceToSegmentSquared(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const x = p.x - a.x, y = p.y - a.y;
+  const lengthSquared = dx ** 2 + dy ** 2;
+  const t = lengthSquared ? Math.max(0, Math.min(1, (x * dx + y * dy) / lengthSquared)) : 0;
+  return (x - t * dx) ** 2 + (y - t * dy) ** 2;
+}
+
+function segmentsTooClose(a, b, c, d) {
+  if (turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0) return true;
+  return distanceToSegmentSquared(a, c, d) < clearanceSquared ||
+    distanceToSegmentSquared(b, c, d) < clearanceSquared ||
+    distanceToSegmentSquared(c, a, b) < clearanceSquared ||
+    distanceToSegmentSquared(d, a, b) < clearanceSquared;
+}
+
+function triangleIsClear(a, b, c, course) {
+  const sign = Math.sign(turn(a, b, c));
+  for (let i = 1; i < course.length; i++) {
+    const start = course[i - 1], end = course[i];
+    if (sign && turn(a, b, start) * sign >= 0 &&
+        turn(b, c, start) * sign >= 0 && turn(c, a, start) * sign >= 0) return false;
+    if (segmentsTooClose(a, b, start, end) || segmentsTooClose(b, c, start, end) ||
+        segmentsTooClose(c, a, start, end)) return false;
+  }
+  return true;
+}
+
+function findPotentialCornerRectangles(points, width, height, shifts) {
+  const corners = [
+    { x: -width / 2, y: height / 2, sx: 1, sy: -1 },
+    { x: width / 2, y: height / 2, sx: -1, sy: -1 },
+    { x: width / 2, y: -height / 2, sx: -1, sy: 1 },
+    { x: -width / 2, y: -height / 2, sx: 1, sy: 1 },
+  ];
+  // Keep proper rectangles distinct from full-width and full-height strips.
+  const maxWidth = width - 0.1;
+  const maxHeight = height - 0.1;
+  return corners.map(corner => {
+    const shiftX = corner.sx > 0 ? shifts.right : shifts.left;
+    const shiftY = corner.sy > 0 ? shifts.up : shifts.down;
+    const course = points.map(({ x, y }) => ({
+      x: (x + shiftX - corner.x) * corner.sx, y: (y + shiftY - corner.y) * corner.sy,
+    }));
+    const origin = { x: 0, y: 0 };
+    let bestWidth = 0, bestHeight = 0;
+
+    function tryWidth(rectangleWidth) {
+      const alongX = { x: rectangleWidth, y: 0 };
+      function isClear(rectangleHeight) {
+        const opposite = { x: rectangleWidth, y: rectangleHeight };
+        const alongY = { x: 0, y: rectangleHeight };
+        return triangleIsClear(origin, alongX, opposite, course) &&
+          triangleIsClear(origin, opposite, alongY, course);
+      }
+
+      if (!isClear(minimumRectangleHeightMetres)) return;
+      let low = minimumRectangleHeightMetres, high = maxHeight;
+      if (isClear(maxHeight)) {
+        low = maxHeight;
+      } else {
+        for (let i = 0; i < 16; i++) {
+          const middle = (low + high) / 2;
+          if (isClear(middle)) low = middle;
+          else high = middle;
+        }
+      }
+      if (rectangleWidth * low > bestWidth * bestHeight) {
+        bestWidth = rectangleWidth;
+        bestHeight = low;
+      }
+    }
+
+    const widthRange = maxWidth - minimumRectangleWidthMetres;
+    const steps = Math.ceil(widthRange / cornerRectangleSearchStepMetres);
+    for (let i = 0; i <= steps; i++) {
+      tryWidth(minimumRectangleWidthMetres + widthRange * i / steps);
+    }
+    if (bestWidth === 0) return null;
+    for (let step = widthRange / steps / 2; step >= 0.5; step /= 2) {
+      const current = bestWidth;
+      if (current - step >= minimumRectangleWidthMetres) tryWidth(current - step);
+      if (current + step <= maxWidth) tryWidth(current + step);
+    }
+    const endX = corner.x + corner.sx * bestWidth;
+    const endY = corner.y + corner.sy * bestHeight;
+    return {
+      left: Math.min(corner.x, endX), right: Math.max(corner.x, endX),
+      bottom: Math.min(corner.y, endY), top: Math.max(corner.y, endY),
+    };
+  });
+}
+
+function findPotentialMapInformationAreas(points, width, height) {
+  const xs = points.map(point => point.x), ys = points.map(point => point.y);
+  const left = -width / 2, right = width / 2;
+  const bottom = -height / 2, top = height / 2;
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const shifts = {
+    right: right - paperMarginMetres - maxX,
+    left: left + paperMarginMetres - minX,
+    up: top - paperMarginMetres - maxY,
+    down: bottom + paperMarginMetres - minY,
+  };
+  const mapInformationSideStrips = [
+    { left, right, bottom: Math.max(bottom, maxY + shifts.down + courseClearanceMetres), top },
+    { left: Math.max(left, maxX + shifts.left + courseClearanceMetres), right, bottom, top },
+    { left, right, bottom, top: Math.min(top, minY + shifts.up - courseClearanceMetres) },
+    { left, right: Math.min(right, minX + shifts.right - courseClearanceMetres), bottom, top },
+  ].map(strip =>
+    strip.right - strip.left >= minimumRectangleWidthMetres &&
+    strip.top - strip.bottom >= minimumRectangleHeightMetres ? strip : null);
+  const mapInformationCornerRectangles = findPotentialCornerRectangles(points, width, height, shifts);
+  return { mapInformationSideStrips, mapInformationCornerRectangles };
+}
 
 function rotateToFit(points, width, height, random) {
   const tolerance = 1e-8;
@@ -72,28 +198,42 @@ export function get_course(seed, csvBoulderPositions) {
   const random = randomStream(seed);
   const isPortraitOrientation = random() < 0.5;
   if (!statSync(csvBoulderPositions).isFile()) throw new TypeError('The boulder CSV path must point to a file.');
+  const retryRandom = randomStream(BigInt(seed) ^ 0xe7037ed1a0b428dbn);
+  let sketchSeed = seed;
+  while (true) {
+    const course = tryCoursePlacement(sketchSeed, isPortraitOrientation, random);
+    if (course) return course;
+    sketchSeed = retryRandom() * 2 ** 53;
+  }
+}
+
+function tryCoursePlacement(seed, isPortraitOrientation, random) {
   const originalCourseSketch = get_course_sketch(seed);
   const { points } = originalCourseSketch;
   const meanX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
   const meanY = points.reduce((sum, point) => sum + point.y, 0) / points.length;
   const originalCourseSketchPoints = points.map(({ x, y }) => ({ x: x - meanX, y: y - meanY }));
-  const width = (isPortraitOrientation ? a3ShortSideMetres : a3LongSideMetres) - 2 * paperMarginMetres;
-  const height = (isPortraitOrientation ? a3LongSideMetres : a3ShortSideMetres) - 2 * paperMarginMetres;
+  const paperWidth = isPortraitOrientation ? a3ShortSideMetres : a3LongSideMetres;
+  const paperHeight = isPortraitOrientation ? a3LongSideMetres : a3ShortSideMetres;
+  const width = paperWidth - 2 * paperMarginMetres;
+  const height = paperHeight - 2 * paperMarginMetres;
   const rotatedCourseSketchPoints = rotateToFit(originalCourseSketchPoints, width, height, random);
-  let translatedCourseSketchPoints = null;
-  if (rotatedCourseSketchPoints) {
-    const xs = rotatedCourseSketchPoints.map(point => point.x);
-    const ys = rotatedCourseSketchPoints.map(point => point.y);
-    // Centring the bounding box divides the spare space equally on each axis.
-    const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const centerY = (Math.min(...ys) + Math.max(...ys)) / 2;
-    translatedCourseSketchPoints = rotatedCourseSketchPoints.map(({ x, y }) => ({
-      x: x - centerX, y: y - centerY,
-    }));
-  }
+  if (!rotatedCourseSketchPoints) return null;
+  const xs = rotatedCourseSketchPoints.map(point => point.x);
+  const ys = rotatedCourseSketchPoints.map(point => point.y);
+  // Centring the bounding box divides the spare space equally on each axis.
+  const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const centerY = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const translatedCourseSketchPoints = rotatedCourseSketchPoints.map(({ x, y }) => ({
+    x: x - centerX, y: y - centerY,
+  }));
+  const mapInformationAreas = findPotentialMapInformationAreas(translatedCourseSketchPoints, paperWidth, paperHeight);
+  if (!mapInformationAreas.mapInformationSideStrips.some(Boolean) &&
+      !mapInformationAreas.mapInformationCornerRectangles.some(Boolean)) return null;
   return {
     metaData: {
       isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints, translatedCourseSketchPoints,
+      ...mapInformationAreas,
     },
     courseSketch: originalCourseSketch,
   };
