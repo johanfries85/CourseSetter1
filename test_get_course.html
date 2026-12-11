@@ -51,11 +51,36 @@
     const nextCourse = document.querySelector('#next-course');
     const courseStatus = document.querySelector('#course-status');
     const showBoulders = document.querySelector('#show-boulders');
+    const courseOutlineDistanceMetres = 400;
     let displayedMap;
     let courseMetaData;
 
     function updateNext() {
       next.disabled = generate.disabled || !seed.validity.valid || seed.valueAsNumber >= Number(seed.max);
+    }
+
+    function traceCourse(context, pixels) {
+      context.beginPath();
+      context.moveTo(pixels[0].x, pixels[0].y);
+      for (const { x, y } of pixels.slice(1)) context.lineTo(x, y);
+    }
+
+    function drawCourseOutline(context, pixels, distance) {
+      const layer = document.createElement('canvas');
+      layer.width = canvas.width;
+      layer.height = canvas.height;
+      const outline = layer.getContext('2d');
+      outline.strokeStyle = '#ad591b';
+      outline.lineCap = 'round';
+      outline.lineJoin = 'round';
+      traceCourse(outline, pixels);
+      // Subtract the inner buffer from the outer one so overlapping legs share a boundary.
+      outline.lineWidth = 2 * distance + 2;
+      outline.stroke();
+      outline.globalCompositeOperation = 'destination-out';
+      outline.lineWidth = Math.max(0.01, 2 * distance - 2);
+      outline.stroke();
+      context.drawImage(layer, 0, 0);
     }
 
     function drawMap({ boulders, bounds }) {
@@ -65,7 +90,8 @@
       const a3LongSideMetres = 4200;
       const points = courseMetaData?.translatedCourseSketchPoints ?? [];
       const sketchExtent = Math.max(0, ...points.map(({ x, y }) =>
-        Math.max(Math.abs(x - bounds.center_x), Math.abs(y - bounds.center_y))));
+        Math.max(Math.abs(x - bounds.center_x), Math.abs(y - bounds.center_y)))) +
+        (points.length ? courseOutlineDistanceMetres : 0);
       const paperWidth = courseMetaData?.isPortraitOrientation ? a3ShortSideMetres : a3LongSideMetres;
       const paperHeight = courseMetaData?.isPortraitOrientation ? a3LongSideMetres : a3ShortSideMetres;
       const extent = courseMetaData ? Math.max(bounds.radius, sketchExtent,
@@ -110,12 +136,11 @@
           x: center + (x - bounds.center_x) * scale,
           y: center - (y - bounds.center_y) * scale,
         }));
+        drawCourseOutline(context, pixels, courseOutlineDistanceMetres * scale);
         context.save();
         context.strokeStyle = '#9b246d';
         context.lineWidth = 1.5;
-        context.beginPath();
-        context.moveTo(pixels[0].x, pixels[0].y);
-        for (const { x, y } of pixels.slice(1)) context.lineTo(x, y);
+        traceCourse(context, pixels);
         context.stroke();
         context.lineWidth = 3;
         context.beginPath();
