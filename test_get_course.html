@@ -14,10 +14,8 @@
     input, button { font: inherit; padding: .45rem .65rem; }
     input { width: 8rem; }
     canvas { display: block; width: 100%; height: auto; background: #e3e8df; border-radius: .5rem; }
-    #sketch-key { font-size: .9rem; }
-    #sketch-key span + span { margin-left: 1rem; }
-    #sketch-key span::before { content: ''; display: inline-block; width: 1.4rem; margin-right: .4rem; vertical-align: middle; border-top: 2px solid #9b246d; }
-    #sketch-key .original::before { border-top: 2px dashed #59646e; }
+    .map-display-option { margin: .5rem 0; }
+    .map-display-option input { width: auto; }
   </style>
 </head>
 <body>
@@ -36,8 +34,8 @@
       </fieldset>
     </form>
     <p id="course-status" role="status" hidden></p>
-    <p id="sketch-key" hidden><span class="original">Original sketch</span><span id="translated-key">Translated sketch</span></p>
     <p id="status" role="status"></p>
+    <label class="map-display-option"><input id="show-boulders" type="checkbox" checked> Show boulders</label>
     <canvas width="1200" height="1200" aria-label="Map of boulder locations, north up"></canvas>
   </main>
   <script type="module">
@@ -52,8 +50,7 @@
     const courseSeed = document.querySelector('#course-seed');
     const nextCourse = document.querySelector('#next-course');
     const courseStatus = document.querySelector('#course-status');
-    const sketchKey = document.querySelector('#sketch-key');
-    const translatedKey = document.querySelector('#translated-key');
+    const showBoulders = document.querySelector('#show-boulders');
     let displayedMap;
     let courseMetaData;
 
@@ -66,11 +63,8 @@
       const center = canvas.width / 2;
       const a3ShortSideMetres = 2970;
       const a3LongSideMetres = 4200;
-      const sketches = courseMetaData ? [
-        { points: courseMetaData.originalCourseSketchPoints, color: '#59646e', dash: [8, 6] },
-        { points: courseMetaData.translatedCourseSketchPoints, color: '#9b246d', dash: [] },
-      ] : [];
-      const sketchExtent = Math.max(0, ...sketches.flatMap(({ points }) => points ?? []).map(({ x, y }) =>
+      const points = courseMetaData?.translatedCourseSketchPoints ?? [];
+      const sketchExtent = Math.max(0, ...points.map(({ x, y }) =>
         Math.max(Math.abs(x - bounds.center_x), Math.abs(y - bounds.center_y))));
       const paperWidth = courseMetaData?.isPortraitOrientation ? a3ShortSideMetres : a3LongSideMetres;
       const paperHeight = courseMetaData?.isPortraitOrientation ? a3LongSideMetres : a3ShortSideMetres;
@@ -86,10 +80,12 @@
       context.stroke();
       context.fillStyle = '#23332a';
       const diameter = Math.max(2, 6 * scale);
-      for (const { x, y } of boulders) {
-        const pixelX = center + (x - bounds.center_x) * scale;
-        const pixelY = center - (y - bounds.center_y) * scale;
-        context.fillRect(pixelX - diameter / 2, pixelY - diameter / 2, diameter, diameter);
+      if (showBoulders.checked) {
+        for (const { x, y } of boulders) {
+          const pixelX = center + (x - bounds.center_x) * scale;
+          const pixelY = center - (y - bounds.center_y) * scale;
+          context.fillRect(pixelX - diameter / 2, pixelY - diameter / 2, diameter, diameter);
+        }
       }
 
       if (courseMetaData) {
@@ -109,21 +105,18 @@
         context.restore();
       }
 
-      for (const { points, color, dash } of sketches) {
-        if (!points?.length) continue;
+      if (points.length) {
         const pixels = points.map(({ x, y }) => ({
           x: center + (x - bounds.center_x) * scale,
           y: center - (y - bounds.center_y) * scale,
         }));
         context.save();
-        context.strokeStyle = color;
+        context.strokeStyle = '#9b246d';
         context.lineWidth = 1.5;
-        context.setLineDash(dash);
         context.beginPath();
         context.moveTo(pixels[0].x, pixels[0].y);
         for (const { x, y } of pixels.slice(1)) context.lineTo(x, y);
         context.stroke();
-        context.setLineDash([]);
         context.lineWidth = 3;
         context.beginPath();
         for (const { x, y } of pixels) {
@@ -133,7 +126,7 @@
           context.lineTo(x + 7, y - 7);
         }
         context.stroke();
-        context.fillStyle = color;
+        context.fillStyle = '#9b246d';
         context.font = 'bold 24px system-ui, sans-serif';
         const start = pixels[0];
         const finish = pixels.at(-1);
@@ -227,13 +220,11 @@
         if (!response.ok) throw new Error(await response.text());
         const { metaData } = await response.json();
         courseMetaData = metaData;
-        sketchKey.hidden = false;
-        translatedKey.hidden = !metaData.translatedCourseSketchPoints;
         drawMap(displayedMap);
         const orientation = metaData.isPortraitOrientation ? 'portrait' : 'landscape';
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' · A3 ' + orientation + ' at 1:10,000';
         if (metaData.translatedCourseSketchPoints === null) {
-          courseStatus.textContent += ' · No feasible rotation within the 400 m inset. Showing the original sketch.';
+          courseStatus.textContent += ' · No feasible rotation within the 400 m inset.';
         }
       } catch (error) {
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' failed. ' + error.message;
@@ -244,6 +235,9 @@
     });
 
     courseSeed.addEventListener('input', updateNextCourse);
+    showBoulders.addEventListener('change', () => {
+      if (displayedMap) drawMap(displayedMap);
+    });
     nextCourse.addEventListener('click', () => {
       courseSeed.stepUp();
       courseForm.requestSubmit();
