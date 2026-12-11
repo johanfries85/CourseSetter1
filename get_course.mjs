@@ -288,9 +288,9 @@ export function get_course(seed, csvBoulderPositions) {
     const course = tryCoursePlacement(sketchSeed, isPortraitOrientation, random);
     if (course) {
       const { metaData } = course;
-      metaData.snappedCoursePoints = snapCoursePoints(metaData.translatedCourseSketchPointsFinal, boulders,
+      const coursePoints = snapCoursePoints(metaData.translatedCourseSketchPointsFinal, boulders,
         paperWidth, paperHeight, metaData.selectedMapInformationRectangle);
-      return course;
+      return { coursePoints, ...course };
     }
     sketchSeed = retryRandom() * 2 ** 53;
   }
