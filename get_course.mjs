@@ -80,8 +80,21 @@ export function get_course(seed, csvBoulderPositions) {
   const width = (isPortraitOrientation ? a3ShortSideMetres : a3LongSideMetres) - 2 * paperMarginMetres;
   const height = (isPortraitOrientation ? a3LongSideMetres : a3ShortSideMetres) - 2 * paperMarginMetres;
   const rotatedCourseSketchPoints = rotateToFit(originalCourseSketchPoints, width, height, random);
+  let translatedCourseSketchPoints = null;
+  if (rotatedCourseSketchPoints) {
+    const xs = rotatedCourseSketchPoints.map(point => point.x);
+    const ys = rotatedCourseSketchPoints.map(point => point.y);
+    // Centring the bounding box divides the spare space equally on each axis.
+    const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const centerY = (Math.min(...ys) + Math.max(...ys)) / 2;
+    translatedCourseSketchPoints = rotatedCourseSketchPoints.map(({ x, y }) => ({
+      x: x - centerX, y: y - centerY,
+    }));
+  }
   return {
-    metaData: { isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints },
+    metaData: {
+      isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints, translatedCourseSketchPoints,
+    },
     courseSketch: originalCourseSketch,
   };
 }

@@ -36,7 +36,7 @@
       </fieldset>
     </form>
     <p id="course-status" role="status" hidden></p>
-    <p id="sketch-key" hidden><span class="original">Original sketch</span><span id="rotated-key">Rotated sketch</span></p>
+    <p id="sketch-key" hidden><span class="original">Original sketch</span><span id="translated-key">Translated sketch</span></p>
     <p id="status" role="status"></p>
     <canvas width="1200" height="1200" aria-label="Map of boulder locations, north up"></canvas>
   </main>
@@ -53,7 +53,7 @@
     const nextCourse = document.querySelector('#next-course');
     const courseStatus = document.querySelector('#course-status');
     const sketchKey = document.querySelector('#sketch-key');
-    const rotatedKey = document.querySelector('#rotated-key');
+    const translatedKey = document.querySelector('#translated-key');
     let displayedMap;
     let courseMetaData;
 
@@ -68,13 +68,14 @@
       const a3LongSideMetres = 4200;
       const sketches = courseMetaData ? [
         { points: courseMetaData.originalCourseSketchPoints, color: '#59646e', dash: [8, 6] },
-        { points: courseMetaData.rotatedCourseSketchPoints, color: '#9b246d', dash: [] },
+        { points: courseMetaData.translatedCourseSketchPoints, color: '#9b246d', dash: [] },
       ] : [];
       const sketchExtent = Math.max(0, ...sketches.flatMap(({ points }) => points ?? []).map(({ x, y }) =>
         Math.max(Math.abs(x - bounds.center_x), Math.abs(y - bounds.center_y))));
-      const extent = courseMetaData
-        ? Math.max(bounds.radius, a3LongSideMetres / 2, sketchExtent)
-        : bounds.radius;
+      const paperWidth = courseMetaData?.isPortraitOrientation ? a3ShortSideMetres : a3LongSideMetres;
+      const paperHeight = courseMetaData?.isPortraitOrientation ? a3LongSideMetres : a3ShortSideMetres;
+      const extent = courseMetaData ? Math.max(bounds.radius, sketchExtent,
+        Math.abs(bounds.center_x) + paperWidth / 2, Math.abs(bounds.center_y) + paperHeight / 2) : bounds.radius;
       const scale = (center - 24) / extent;
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.beginPath();
@@ -92,17 +93,18 @@
       }
 
       if (courseMetaData) {
-        const portrait = courseMetaData.isPortraitOrientation;
-        const width = (portrait ? a3ShortSideMetres : a3LongSideMetres) * scale;
-        const height = (portrait ? a3LongSideMetres : a3ShortSideMetres) * scale;
+        const width = paperWidth * scale;
+        const height = paperHeight * scale;
+        const left = center - bounds.center_x * scale - width / 2;
+        const top = center + bounds.center_y * scale - height / 2;
         context.save();
         context.strokeStyle = '#9b246d';
         context.lineWidth = 3;
-        context.strokeRect(center - width / 2, center - height / 2, width, height);
+        context.strokeRect(left, top, width, height);
         const margin = 400 * scale;
         context.lineWidth = 1.5;
         context.setLineDash([8, 6]);
-        context.strokeRect(center - width / 2 + margin, center - height / 2 + margin,
+        context.strokeRect(left + margin, top + margin,
           width - 2 * margin, height - 2 * margin);
         context.restore();
       }
@@ -226,11 +228,11 @@
         const { metaData } = await response.json();
         courseMetaData = metaData;
         sketchKey.hidden = false;
-        rotatedKey.hidden = !metaData.rotatedCourseSketchPoints;
+        translatedKey.hidden = !metaData.translatedCourseSketchPoints;
         drawMap(displayedMap);
         const orientation = metaData.isPortraitOrientation ? 'portrait' : 'landscape';
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' · A3 ' + orientation + ' at 1:10,000';
-        if (metaData.rotatedCourseSketchPoints === null) {
+        if (metaData.translatedCourseSketchPoints === null) {
           courseStatus.textContent += ' · No feasible rotation within the 400 m inset. Showing the original sketch.';
         }
       } catch (error) {
