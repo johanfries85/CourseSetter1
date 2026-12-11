@@ -91,7 +91,7 @@
       const center = canvas.width / 2;
       const a3ShortSideMetres = 2970;
       const a3LongSideMetres = 4200;
-      const points = courseMetaData?.translatedCourseSketchPoints ?? [];
+      const points = courseMetaData?.translatedCourseSketchPointsFinal ?? [];
       const sketchExtent = Math.max(0, ...points.map(({ x, y }) =>
         Math.max(Math.abs(x - bounds.center_x), Math.abs(y - bounds.center_y)))) +
         (points.length ? courseOutlineDistanceMetres : 0);
@@ -276,7 +276,7 @@
         drawMap(displayedMap);
         const orientation = metaData.isPortraitOrientation ? 'portrait' : 'landscape';
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' · A3 ' + orientation + ' at 1:10,000';
-        courseStatus.textContent += ' · Blue and red areas show potential space after separate course shifts.';
+        courseStatus.textContent += ' · Course placed for the largest candidate. Other areas show alternative placements.';
       } catch (error) {
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' failed. ' + error.message;
       } finally {

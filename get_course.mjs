@@ -130,7 +130,29 @@ function findPotentialMapInformationAreas(points, width, height) {
     strip.right - strip.left >= minimumRectangleWidthMetres &&
     strip.top - strip.bottom >= minimumRectangleHeightMetres ? strip : null);
   const mapInformationCornerRectangles = findPotentialCornerRectangles(points, width, height, shifts);
-  return { mapInformationSideStrips, mapInformationCornerRectangles };
+  const candidates = [...mapInformationSideStrips, ...mapInformationCornerRectangles];
+  // Match the side order (top, right, bottom, left) and corner order clockwise from top left.
+  const translations = [
+    [0, shifts.down], [shifts.left, 0], [0, shifts.up], [shifts.right, 0],
+    [shifts.right, shifts.down], [shifts.left, shifts.down],
+    [shifts.left, shifts.up], [shifts.right, shifts.up],
+  ];
+  let largestArea = 0;
+  let closestToTopLeft = Infinity;
+  let finalTranslation = null;
+  for (const [index, rectangle] of candidates.entries()) {
+    if (!rectangle) continue;
+    const area = (rectangle.right - rectangle.left) * (rectangle.top - rectangle.bottom);
+    const distanceSquared = ((rectangle.left + rectangle.right) / 2 - left) ** 2 +
+      ((rectangle.bottom + rectangle.top) / 2 - top) ** 2;
+    const tiedArea = Math.abs(area - largestArea) <= 1e-6;
+    if ((!tiedArea && area > largestArea) || (tiedArea && distanceSquared < closestToTopLeft)) {
+      largestArea = area;
+      closestToTopLeft = distanceSquared;
+      finalTranslation = translations[index];
+    }
+  }
+  return { mapInformationSideStrips, mapInformationCornerRectangles, finalTranslation };
 }
 
 function rotateToFit(points, width, height, random) {
@@ -224,15 +246,20 @@ function tryCoursePlacement(seed, isPortraitOrientation, random) {
   // Centring the bounding box divides the spare space equally on each axis.
   const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
   const centerY = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const translatedCourseSketchPoints = rotatedCourseSketchPoints.map(({ x, y }) => ({
+  const translatedCourseSketchPointsTmp = rotatedCourseSketchPoints.map(({ x, y }) => ({
     x: x - centerX, y: y - centerY,
   }));
-  const mapInformationAreas = findPotentialMapInformationAreas(translatedCourseSketchPoints, paperWidth, paperHeight);
-  if (!mapInformationAreas.mapInformationSideStrips.some(Boolean) &&
-      !mapInformationAreas.mapInformationCornerRectangles.some(Boolean)) return null;
+  const { finalTranslation, ...mapInformationAreas } =
+    findPotentialMapInformationAreas(translatedCourseSketchPointsTmp, paperWidth, paperHeight);
+  if (!finalTranslation) return null;
+  const [dx, dy] = finalTranslation;
+  const translatedCourseSketchPointsFinal = translatedCourseSketchPointsTmp.map(({ x, y }) => ({
+    x: x + dx, y: y + dy,
+  }));
   return {
     metaData: {
-      isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints, translatedCourseSketchPoints,
+      isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints, translatedCourseSketchPointsTmp,
+      translatedCourseSketchPointsFinal,
       ...mapInformationAreas,
     },
     courseSketch: originalCourseSketch,
