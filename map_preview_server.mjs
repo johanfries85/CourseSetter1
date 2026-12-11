@@ -12,7 +12,9 @@ const { exportMap } = await import(generator.href).catch(error => {
 });
 const csvPath = fileURLToPath(new URL('./tmp_files/boulders.csv', import.meta.url));
 const metadataPath = fileURLToPath(new URL('./tmp_files/boulders_metadata.json', import.meta.url));
-const previewPages = new Set(['/map_preview.html', '/test_get_leg_lengths.html', '/test_get_course_sketch.html']);
+const previewPages = new Set([
+  '/map_preview.html', '/test_get_leg_lengths.html', '/test_get_course_sketch.html', '/test_get_course.html',
+]);
 const previewModules = new Set([
   '/place_anchor_leg.mjs', '/course_parameters.mjs', '/get_leg_lengths.mjs',
   '/get_course_sketch.mjs', '/random_stream.mjs',
