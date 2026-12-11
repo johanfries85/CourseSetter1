@@ -140,6 +140,7 @@ function findPotentialMapInformationAreas(points, width, height) {
   let largestArea = 0;
   let closestToTopLeft = Infinity;
   let finalTranslation = null;
+  let selectedMapInformationRectangle = null;
   for (const [index, rectangle] of candidates.entries()) {
     if (!rectangle) continue;
     const area = (rectangle.right - rectangle.left) * (rectangle.top - rectangle.bottom);
@@ -150,9 +151,10 @@ function findPotentialMapInformationAreas(points, width, height) {
       largestArea = area;
       closestToTopLeft = distanceSquared;
       finalTranslation = translations[index];
+      selectedMapInformationRectangle = rectangle;
     }
   }
-  return { mapInformationSideStrips, mapInformationCornerRectangles, finalTranslation };
+  return { mapInformationSideStrips, mapInformationCornerRectangles, finalTranslation, selectedMapInformationRectangle };
 }
 
 function rotateToFit(points, width, height, random) {

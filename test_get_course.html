@@ -163,24 +163,20 @@
         context.restore();
       }
 
-      const informationAreas = [
-        { rectangles: courseMetaData?.mapInformationSideStrips ?? [], color: '#315e9d' },
-        { rectangles: courseMetaData?.mapInformationCornerRectangles ?? [], color: '#b53030' },
-      ];
-      for (const { rectangles, color } of informationAreas) {
+      const rectangle = courseMetaData?.selectedMapInformationRectangle;
+      if (rectangle) {
+        const x = center + (rectangle.left - bounds.center_x) * scale;
+        const y = center - (rectangle.top - bounds.center_y) * scale;
+        const width = rectangle.right - rectangle.left;
+        const height = rectangle.top - rectangle.bottom;
+        const isSideStrip = Math.abs(width - paperWidth) < 1e-8 || Math.abs(height - paperHeight) < 1e-8;
+        const color = isSideStrip ? '#315e9d' : '#b53030';
         context.save();
         context.fillStyle = color + '22';
         context.strokeStyle = color;
         context.lineWidth = 2;
-        for (const rectangle of rectangles) {
-          if (!rectangle) continue;
-          const x = center + (rectangle.left - bounds.center_x) * scale;
-          const y = center - (rectangle.top - bounds.center_y) * scale;
-          const width = (rectangle.right - rectangle.left) * scale;
-          const height = (rectangle.top - rectangle.bottom) * scale;
-          context.fillRect(x, y, width, height);
-          context.strokeRect(x, y, width, height);
-        }
+        context.fillRect(x, y, width * scale, height * scale);
+        context.strokeRect(x, y, width * scale, height * scale);
         context.restore();
       }
 
@@ -276,7 +272,6 @@
         drawMap(displayedMap);
         const orientation = metaData.isPortraitOrientation ? 'portrait' : 'landscape';
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' · A3 ' + orientation + ' at 1:10,000';
-        courseStatus.textContent += ' · Course placed for the largest candidate. Other areas show alternative placements.';
       } catch (error) {
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' failed. ' + error.message;
       } finally {
