@@ -31,6 +31,7 @@
         <button id="next-course" type="button">Next Course</button>
       </fieldset>
     </form>
+    <p id="course-status" role="status" hidden></p>
     <p id="status" role="status"></p>
     <canvas width="1200" height="1200" aria-label="Map of boulder locations, north up"></canvas>
   </main>
@@ -41,6 +42,13 @@
     const next = document.querySelector('#next');
     const status = document.querySelector('#status');
     const canvas = document.querySelector('canvas');
+    const courseForm = document.querySelector('#course-controls');
+    const courseFields = courseForm.querySelector('fieldset');
+    const courseSeed = document.querySelector('#course-seed');
+    const nextCourse = document.querySelector('#next-course');
+    const courseStatus = document.querySelector('#course-status');
+    let displayedMap;
+    let courseMetaData;
 
     function updateNext() {
       next.disabled = generate.disabled || !seed.validity.valid || seed.valueAsNumber >= Number(seed.max);
@@ -49,7 +57,10 @@
     function drawMap({ boulders, bounds }) {
       const context = canvas.getContext('2d');
       const center = canvas.width / 2;
-      const scale = (center - 24) / bounds.radius;
+      const a3ShortSideMetres = 2970;
+      const a3LongSideMetres = 4200;
+      const extent = courseMetaData ? Math.max(bounds.radius, a3LongSideMetres / 2) : bounds.radius;
+      const scale = (center - 24) / extent;
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.beginPath();
       context.arc(center, center, bounds.radius * scale, 0, 2 * Math.PI);
@@ -63,6 +74,17 @@
         const pixelX = center + (x - bounds.center_x) * scale;
         const pixelY = center - (y - bounds.center_y) * scale;
         context.fillRect(pixelX - diameter / 2, pixelY - diameter / 2, diameter, diameter);
+      }
+
+      if (courseMetaData) {
+        const portrait = courseMetaData.isPortraitOrientation;
+        const width = (portrait ? a3ShortSideMetres : a3LongSideMetres) * scale;
+        const height = (portrait ? a3LongSideMetres : a3ShortSideMetres) * scale;
+        context.save();
+        context.strokeStyle = '#9b246d';
+        context.lineWidth = 3;
+        context.strokeRect(center - width / 2, center - height / 2, width, height);
+        context.restore();
       }
 
       context.save();
@@ -109,7 +131,9 @@
           const [x, y] = row.split(',').map(Number);
           return { x, y };
         });
-        drawMap({ boulders, bounds: metadata.bounds });
+        if (!displayedMap) courseFields.disabled = false;
+        displayedMap = { boulders, bounds: metadata.bounds };
+        drawMap(displayedMap);
         const count = boulders.length;
         status.textContent = 'Seed ' + requestedSeed + ' · ' + count.toLocaleString() + ' boulders';
         return true;
@@ -132,8 +156,44 @@
       form.requestSubmit();
     });
 
+    function updateNextCourse() {
+      nextCourse.disabled = !courseSeed.validity.valid || courseSeed.valueAsNumber >= Number(courseSeed.max);
+    }
+
+    courseForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (courseFields.disabled) return;
+      const requestedSeed = courseSeed.valueAsNumber;
+      courseFields.disabled = true;
+      courseStatus.hidden = false;
+      courseStatus.textContent = 'Choosing A3 orientation…';
+      try {
+        const response = await fetch('/get-course?seed=' + requestedSeed, { method: 'POST' });
+        if (!response.ok) throw new Error(await response.text());
+        const { metaData } = await response.json();
+        courseMetaData = metaData;
+        drawMap(displayedMap);
+        const orientation = metaData.isPortraitOrientation ? 'portrait' : 'landscape';
+        courseStatus.textContent = 'Course seed ' + requestedSeed + ' · A3 ' + orientation + ' at 1:10,000';
+      } catch (error) {
+        courseStatus.textContent = 'Course seed ' + requestedSeed + ' failed. ' + error.message;
+      } finally {
+        courseFields.disabled = false;
+        updateNextCourse();
+      }
+    });
+
+    courseSeed.addEventListener('input', updateNextCourse);
+    nextCourse.addEventListener('click', () => {
+      courseSeed.stepUp();
+      courseForm.requestSubmit();
+    });
+
+    updateNextCourse();
     updateNext();
-    generateMap();
+    generateMap().then(mapGenerated => {
+      if (mapGenerated) courseForm.requestSubmit();
+    });
   </script>
 </body>
 </html>

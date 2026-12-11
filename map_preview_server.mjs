@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { generateCourse } from './generate_course.mjs';
+import { get_course } from './get_course.mjs';
 
 const generator = process.argv[2]
   ? pathToFileURL(join(resolve(process.argv[2]), 'map_generation', 'exportMap.js'))
@@ -38,7 +39,7 @@ createServer((request, response) => {
     }
     return;
   }
-  if (request.method !== 'POST' || !['/generate', '/generate-course'].includes(url.pathname)) {
+  if (request.method !== 'POST' || !['/generate', '/generate-course', '/get-course'].includes(url.pathname)) {
     send(response, 404, 'text/plain', 'Not found');
     return;
   }
@@ -50,6 +51,10 @@ createServer((request, response) => {
   }
 
   try {
+    if (url.pathname === '/get-course') {
+      send(response, 200, 'application/json', JSON.stringify(get_course(seed, csvPath)));
+      return;
+    }
     if (url.pathname === '/generate-course') {
       send(response, 200, 'application/json', JSON.stringify(generateCourse(seed)));
       return;
