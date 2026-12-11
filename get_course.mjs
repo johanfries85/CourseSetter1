@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, parse } from 'node:path';
 import { get_course_sketch } from './get_course_sketch.mjs';
 import { randomStream } from './random_stream.mjs';
@@ -11,6 +11,63 @@ const clearanceSquared = (courseClearanceMetres - 1e-6) ** 2;
 const cornerRectangleSearchStepMetres = 25;
 const minimumRectangleWidthMetres = 1000;
 const minimumRectangleHeightMetres = 600;
+
+const boulderRejectionCriteria = [
+  { name: 'Boulder is in the prohibited area',
+    enabled: true, rejects: ({ boulderClearance }) => boulderClearance <= 0 },
+  { name: 'Boulder location is already used',
+    enabled: true, rejects: ({ boulder, snappedPoints }) =>
+      snappedPoints.some(point => point.x === boulder.x && point.y === boulder.y) },
+];
+
+function readBoulders(path) {
+  const [header, ...rows] = readFileSync(path, 'utf8').replace(/^\uFEFF/, '').trimEnd().split(/\r?\n/);
+  if (header !== 'x,y') throw new TypeError('Expected an x,y header in the boulder CSV.');
+  return rows.map((row, index) => {
+    const fields = row.split(',');
+    const [x, y] = fields.map(Number);
+    if (fields.length !== 2 || fields.some(field => !field.trim()) || !Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new TypeError(`Invalid boulder coordinates on CSV line ${index + 2}.`);
+    }
+    return { x, y };
+  });
+}
+
+function clearanceFromProhibitedArea({ x, y }, width, height, rectangle) {
+  const paperClearance = Math.min(width / 2 - Math.abs(x), height / 2 - Math.abs(y)) - paperMarginMetres;
+  const rectangleClearance = Math.hypot(
+    Math.max(rectangle.left - x, 0, x - rectangle.right),
+    Math.max(rectangle.bottom - y, 0, y - rectangle.top),
+  ) - courseClearanceMetres;
+  return Math.min(paperClearance, rectangleClearance);
+}
+
+function snapCoursePoints(points, boulders, width, height, rectangle) {
+  const activeCriteria = boulderRejectionCriteria.filter(rule => rule.enabled);
+  const clearance = point => clearanceFromProhibitedArea(point, width, height, rectangle);
+  const candidates = boulders.map(boulder => ({ boulder, boulderClearance: clearance(boulder) }));
+  const order = points.map((sketchPoint, pointIndex) => ({
+    sketchPoint, pointIndex, distanceToProhibitedArea: Math.max(0, clearance(sketchPoint)),
+  })).sort((a, b) => a.distanceToProhibitedArea - b.distanceToProhibitedArea || a.pointIndex - b.pointIndex);
+  const snappedPoints = new Array(points.length);
+  for (const { sketchPoint, pointIndex } of order) {
+    let nearest = null, nearestDistanceSquared = Infinity;
+    for (const { boulder, boulderClearance } of candidates) {
+      const distanceSquared = (boulder.x - sketchPoint.x) ** 2 + (boulder.y - sketchPoint.y) ** 2;
+      if (distanceSquared >= nearestDistanceSquared) continue;
+      const candidate = { boulder, boulderClearance, distanceSquared, sketchPoint, pointIndex, snappedPoints };
+      if (activeCriteria.some(rule => rule.rejects(candidate))) continue;
+      nearest = boulder;
+      nearestDistanceSquared = distanceSquared;
+    }
+    if (!nearest) {
+      const label = pointIndex === 0 ? 'start' : pointIndex === points.length - 1 ? 'finish' : `control ${pointIndex}`;
+      throw new RangeError(`No eligible boulder for the ${label}.`);
+    }
+    snappedPoints[pointIndex] = nearest;
+  }
+  return snappedPoints;
+}
 
 function turn(a, b, p) {
   return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
@@ -222,11 +279,19 @@ export function get_course(seed, csvBoulderPositions) {
   const random = randomStream(seed);
   const isPortraitOrientation = random() < 0.5;
   if (!statSync(csvBoulderPositions).isFile()) throw new TypeError('The boulder CSV path must point to a file.');
+  const boulders = readBoulders(csvBoulderPositions);
+  const paperWidth = isPortraitOrientation ? a3ShortSideMetres : a3LongSideMetres;
+  const paperHeight = isPortraitOrientation ? a3LongSideMetres : a3ShortSideMetres;
   const retryRandom = randomStream(BigInt(seed) ^ 0xe7037ed1a0b428dbn);
   let sketchSeed = seed;
   while (true) {
     const course = tryCoursePlacement(sketchSeed, isPortraitOrientation, random);
-    if (course) return course;
+    if (course) {
+      const { metaData } = course;
+      metaData.snappedCoursePoints = snapCoursePoints(metaData.translatedCourseSketchPointsFinal, boulders,
+        paperWidth, paperHeight, metaData.selectedMapInformationRectangle);
+      return course;
+    }
     sketchSeed = retryRandom() * 2 ** 53;
   }
 }

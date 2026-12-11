@@ -55,6 +55,7 @@
     const courseStatus = document.querySelector('#course-status');
     const showBoulders = document.querySelector('#show-boulders');
     const courseOutlineDistanceMetres = 400;
+    const prohibitedClearanceMetres = 400;
     let displayedMap;
     let courseMetaData;
 
@@ -86,13 +87,39 @@
       context.drawImage(layer, 0, 0);
     }
 
+    function drawProhibitedArea(context, paper, rectangle, clearance) {
+      const layer = document.createElement('canvas');
+      layer.width = canvas.width;
+      layer.height = canvas.height;
+      const shade = layer.getContext('2d');
+      const { x, y, width, height } = paper;
+      shade.beginPath();
+      shade.rect(x, y, width, height);
+      shade.clip();
+      shade.fillStyle = '#b53030';
+      shade.fillRect(x, y, width, height);
+      shade.clearRect(x + clearance, y + clearance, width - 2 * clearance, height - 2 * clearance);
+      if (rectangle) {
+        shade.beginPath();
+        shade.roundRect(rectangle.x - clearance, rectangle.y - clearance,
+          rectangle.width + 2 * clearance, rectangle.height + 2 * clearance, clearance);
+        shade.fill();
+        shade.clearRect(rectangle.x, rectangle.y, rectangle.width, rectangle.height);
+      }
+      context.save();
+      context.globalAlpha = 0.22;
+      context.drawImage(layer, 0, 0);
+      context.restore();
+    }
+
     function drawMap({ boulders, bounds }) {
       const context = canvas.getContext('2d');
       const center = canvas.width / 2;
       const a3ShortSideMetres = 2970;
       const a3LongSideMetres = 4200;
       const points = courseMetaData?.translatedCourseSketchPointsFinal ?? [];
-      const sketchExtent = Math.max(0, ...points.map(({ x, y }) =>
+      const snappedPoints = courseMetaData?.snappedCoursePoints ?? [];
+      const sketchExtent = Math.max(0, ...[...points, ...snappedPoints].map(({ x, y }) =>
         Math.max(Math.abs(x - bounds.center_x), Math.abs(y - bounds.center_y)))) +
         (points.length ? courseOutlineDistanceMetres : 0);
       const paperWidth = courseMetaData?.isPortraitOrientation ? a3ShortSideMetres : a3LongSideMetres;
@@ -100,6 +127,13 @@
       const extent = courseMetaData ? Math.max(bounds.radius, sketchExtent,
         Math.abs(bounds.center_x) + paperWidth / 2, Math.abs(bounds.center_y) + paperHeight / 2) : bounds.radius;
       const scale = (center - 24) / extent;
+      const rectangle = courseMetaData?.selectedMapInformationRectangle;
+      const rectanglePixels = rectangle ? {
+        x: center + (rectangle.left - bounds.center_x) * scale,
+        y: center - (rectangle.top - bounds.center_y) * scale,
+        width: (rectangle.right - rectangle.left) * scale,
+        height: (rectangle.top - rectangle.bottom) * scale,
+      } : null;
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.beginPath();
       context.arc(center, center, bounds.radius * scale, 0, 2 * Math.PI);
@@ -122,11 +156,12 @@
         const height = paperHeight * scale;
         const left = center - bounds.center_x * scale - width / 2;
         const top = center + bounds.center_y * scale - height / 2;
+        const margin = prohibitedClearanceMetres * scale;
+        drawProhibitedArea(context, { x: left, y: top, width, height }, rectanglePixels, margin);
         context.save();
         context.strokeStyle = '#9b246d';
         context.lineWidth = 3;
         context.strokeRect(left, top, width, height);
-        const margin = 400 * scale;
         context.lineWidth = 1.5;
         context.setLineDash([8, 6]);
         context.strokeRect(left + margin, top + margin,
@@ -158,25 +193,44 @@
         context.font = 'bold 24px system-ui, sans-serif';
         const start = pixels[0];
         const finish = pixels.at(-1);
+        if (!snappedPoints.length) {
+          context.fillText('S', start.x + 10, start.y - 10);
+          context.fillText('F', finish.x + 10, finish.y - 10);
+        }
+        context.restore();
+      }
+
+      if (snappedPoints.length) {
+        const pixels = snappedPoints.map(({ x, y }) => ({
+          x: center + (x - bounds.center_x) * scale,
+          y: center - (y - bounds.center_y) * scale,
+        }));
+        context.save();
+        context.strokeStyle = context.fillStyle = '#256553';
+        context.lineWidth = 3;
+        traceCourse(context, pixels);
+        context.stroke();
+        for (const { x, y } of pixels) {
+          context.beginPath();
+          context.arc(x, y, 4, 0, 2 * Math.PI);
+          context.fill();
+        }
+        context.font = 'bold 24px system-ui, sans-serif';
+        const start = pixels[0], finish = pixels.at(-1);
         context.fillText('S', start.x + 10, start.y - 10);
         context.fillText('F', finish.x + 10, finish.y - 10);
         context.restore();
       }
 
-      const rectangle = courseMetaData?.selectedMapInformationRectangle;
       if (rectangle) {
-        const x = center + (rectangle.left - bounds.center_x) * scale;
-        const y = center - (rectangle.top - bounds.center_y) * scale;
         const width = rectangle.right - rectangle.left;
         const height = rectangle.top - rectangle.bottom;
         const isSideStrip = Math.abs(width - paperWidth) < 1e-8 || Math.abs(height - paperHeight) < 1e-8;
         const color = isSideStrip ? '#315e9d' : '#b53030';
         context.save();
-        context.fillStyle = color + '22';
         context.strokeStyle = color;
         context.lineWidth = 2;
-        context.fillRect(x, y, width * scale, height * scale);
-        context.strokeRect(x, y, width * scale, height * scale);
+        context.strokeRect(rectanglePixels.x, rectanglePixels.y, rectanglePixels.width, rectanglePixels.height);
         context.restore();
       }
 
@@ -272,6 +326,7 @@
         drawMap(displayedMap);
         const orientation = metaData.isPortraitOrientation ? 'portrait' : 'landscape';
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' · A3 ' + orientation + ' at 1:10,000';
+        courseStatus.textContent += ' · Green shows the snapped course. Red shading marks the prohibited area.';
       } catch (error) {
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' failed. ' + error.message;
       } finally {
