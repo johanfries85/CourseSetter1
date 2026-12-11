@@ -59,7 +59,12 @@
       const center = canvas.width / 2;
       const a3ShortSideMetres = 2970;
       const a3LongSideMetres = 4200;
-      const extent = courseMetaData ? Math.max(bounds.radius, a3LongSideMetres / 2) : bounds.radius;
+      const courseSketchPoints = courseMetaData?.courseSketchPoints ?? [];
+      const sketchExtent = Math.max(0, ...courseSketchPoints.map(({ x, y }) =>
+        Math.max(Math.abs(x - bounds.center_x), Math.abs(y - bounds.center_y))));
+      const extent = courseMetaData
+        ? Math.max(bounds.radius, a3LongSideMetres / 2, sketchExtent)
+        : bounds.radius;
       const scale = (center - 24) / extent;
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.beginPath();
@@ -84,6 +89,30 @@
         context.strokeStyle = '#9b246d';
         context.lineWidth = 3;
         context.strokeRect(center - width / 2, center - height / 2, width, height);
+        context.restore();
+      }
+
+      if (courseSketchPoints.length) {
+        const pixels = courseSketchPoints.map(({ x, y }) => ({
+          x: center + (x - bounds.center_x) * scale,
+          y: center - (y - bounds.center_y) * scale,
+        }));
+        context.save();
+        context.strokeStyle = '#9b246d';
+        context.lineWidth = 1.5;
+        context.beginPath();
+        context.moveTo(pixels[0].x, pixels[0].y);
+        for (const { x, y } of pixels.slice(1)) context.lineTo(x, y);
+        context.stroke();
+        context.lineWidth = 3;
+        context.beginPath();
+        for (const { x, y } of pixels) {
+          context.moveTo(x - 7, y - 7);
+          context.lineTo(x + 7, y + 7);
+          context.moveTo(x - 7, y + 7);
+          context.lineTo(x + 7, y - 7);
+        }
+        context.stroke();
         context.restore();
       }
 

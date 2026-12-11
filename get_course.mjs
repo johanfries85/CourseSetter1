@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs';
 import { isAbsolute, parse } from 'node:path';
+import { get_course_sketch } from './get_course_sketch.mjs';
 import { randomStream } from './random_stream.mjs';
 
 export function get_course(seed, csvBoulderPositions) {
@@ -11,5 +12,10 @@ export function get_course(seed, csvBoulderPositions) {
   const random = randomStream(seed);
   const isPortraitOrientation = random() < 0.5;
   if (!statSync(csvBoulderPositions).isFile()) throw new TypeError('The boulder CSV path must point to a file.');
-  return { metaData: { isPortraitOrientation } };
+  const originalCourseSketch = get_course_sketch(seed);
+  const { points } = originalCourseSketch;
+  const meanX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
+  const meanY = points.reduce((sum, point) => sum + point.y, 0) / points.length;
+  const courseSketchPoints = points.map(({ x, y }) => ({ x: x - meanX, y: y - meanY }));
+  return { metaData: { isPortraitOrientation, courseSketchPoints }, courseSketch: originalCourseSketch };
 }
