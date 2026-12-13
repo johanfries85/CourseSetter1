@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CourseSetter1, test_exportCourse()</title>
+  <style>
+    body { margin: 0; background: #edf0e9; color: #23332a; font: 1rem system-ui, sans-serif; }
+    main { max-width: 760px; margin: auto; padding: 1.25rem; }
+    h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+    form, fieldset, label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    form + form { margin-top: .5rem; }
+    input, button { font: inherit; padding: .45rem .65rem; }
+    input { width: 8rem; }
+    canvas { display: block; width: 100%; height: auto; background: #e3e8df; border-radius: .5rem; }
+    .map-display-options { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: .5rem 0; }
+    .map-display-options input { width: auto; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>CourseSetter1, test_exportCourse()</h1>
+    <form id="map-controls" aria-label="Map controls">
+      <label>Map seed <input id="seed" type="number" min="1" max="4294967295" step="1" value="1" required></label>
+      <button type="submit">Generate map</button>
+      <button id="next" type="button">Next map</button>
+    </form>
+    <p id="map-regeneration-reminder" hidden>Using the saved map. Restore map regeneration after course testing.</p>
+    <form id="course-controls" aria-label="Course controls">
+      <fieldset disabled>
+        <label>Course seed <input id="course-seed" type="number" min="1" max="4294967295" step="1" value="1" required></label>
+        <button type="submit">Generate course</button>
+        <button id="next-course" type="button">Next Course</button>
+      </fieldset>
+    </form>
+    <p id="course-status" role="status" hidden></p>
+    <p id="status" role="status"></p>
+    <div class="map-display-options" id="map-display-options">
+      <label><input id="show-boulders" type="checkbox" checked> Show boulders</label>
+      <label><input id="show-inset" type="checkbox" checked> Show inset line</label>
+      <label><input id="show-prohibited" type="checkbox" checked> Show prohibited area</label>
+      <label><input id="show-rectangle" type="checkbox" checked> Show information rectangle</label>
+      <label><input id="show-sketch" type="checkbox" checked> Show course sketch</label>
+    </div>
+    <canvas width="1200" height="1200" aria-label="Map of boulder locations, north up"></canvas>
+  </main>
+  <script type="module">
+    import { startCourseTesting } from './course_testing_engine.mjs';
+
+    startCourseTesting({ useCourseExport: true });
+  </script>
+</body>
+</html>

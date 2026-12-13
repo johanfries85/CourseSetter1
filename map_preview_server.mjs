@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { resolve, join } from 'node:path';
+import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { generateCourse } from './generate_course.mjs';
 import { get_course } from './get_course.mjs';
+import { exportCourse } from './exportCourse.mjs';
 
 const generator = process.argv[2]
   ? pathToFileURL(join(resolve(process.argv[2]), 'map_generation', 'exportMap.js'))
@@ -13,12 +14,15 @@ const { exportMap } = await import(generator.href).catch(error => {
 });
 const csvPath = fileURLToPath(new URL('./tmp_files/boulders.csv', import.meta.url));
 const metadataPath = fileURLToPath(new URL('./tmp_files/boulders_metadata.json', import.meta.url));
+const coursePointsCsvPath = join(dirname(csvPath), 'course_points.csv');
+const courseMetaDataPath = join(dirname(csvPath), 'course_metadata.json');
 const previewPages = new Set([
   '/map_preview.html', '/test_get_leg_lengths.html', '/test_get_course_sketch.html', '/test_get_course.html',
+  '/test_exportCourse.html',
 ]);
 const previewModules = new Set([
   '/place_anchor_leg.mjs', '/course_parameters.mjs', '/get_leg_lengths.mjs',
-  '/get_course_sketch.mjs', '/random_stream.mjs',
+  '/get_course_sketch.mjs', '/random_stream.mjs', '/course_testing_engine.mjs',
 ]);
 
 function send(response, status, type, body) {
@@ -57,7 +61,7 @@ createServer((request, response) => {
     }
     return;
   }
-  if (request.method !== 'POST' || !['/generate', '/generate-course', '/get-course'].includes(url.pathname)) {
+  if (request.method !== 'POST' || !['/generate', '/generate-course', '/get-course', '/export-course'].includes(url.pathname)) {
     send(response, 404, 'text/plain', 'Not found');
     return;
   }
@@ -69,6 +73,13 @@ createServer((request, response) => {
   }
 
   try {
+    if (url.pathname === '/export-course') {
+      exportCourse(seed, csvPath, metadataPath, coursePointsCsvPath, courseMetaDataPath);
+      const csv = readFileSync(coursePointsCsvPath, 'utf8');
+      const metaData = JSON.parse(readFileSync(courseMetaDataPath, 'utf8'));
+      send(response, 200, 'application/json', JSON.stringify({ csv, metaData }));
+      return;
+    }
     if (url.pathname === '/get-course') {
       send(response, 200, 'application/json', JSON.stringify(get_course(seed, csvPath)));
       return;
