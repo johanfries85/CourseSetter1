@@ -52,7 +52,7 @@
     const next = document.querySelector('#next');
     const status = document.querySelector('#status');
     const canvas = document.querySelector('canvas');
-    const regenerateMap = false;
+    const regenerateMap = true;
     document.querySelector('#map-regeneration-reminder').hidden = regenerateMap;
     const courseForm = document.querySelector('#course-controls');
     const courseFields = courseForm.querySelector('fieldset');
@@ -318,6 +318,7 @@
     async function generateMap() {
       if (generate.disabled) return;
       seed.disabled = generate.disabled = true;
+      courseFields.disabled = true;
       updateNext();
       const requestedSeed = seed.valueAsNumber;
       status.textContent = regenerateMap ? 'Generating map…' : 'Loading saved map…';
@@ -336,7 +337,9 @@
           const [x, y] = row.split(',').map(Number);
           return { x, y };
         });
-        if (!displayedMap) courseFields.disabled = false;
+        courseMetaData = null;
+        coursePoints = [];
+        courseStatus.hidden = true;
         displayedMap = { boulders, bounds: metadata.bounds };
         drawMap(displayedMap);
         const count = boulders.length;
@@ -348,13 +351,18 @@
         status.textContent = mapLabel + ' failed. ' + error.message;
       } finally {
         seed.disabled = generate.disabled = !regenerateMap;
+        courseFields.disabled = !displayedMap;
         updateNext();
       }
     }
 
+    async function refreshMapAndCourse() {
+      if (await generateMap()) courseForm.requestSubmit();
+    }
+
     form.addEventListener('submit', event => {
       event.preventDefault();
-      generateMap();
+      refreshMapAndCourse();
     });
 
     seed.addEventListener('input', updateNext);
@@ -372,6 +380,8 @@
       if (courseFields.disabled) return;
       const requestedSeed = courseSeed.valueAsNumber;
       courseFields.disabled = true;
+      seed.disabled = generate.disabled = true;
+      updateNext();
       courseStatus.hidden = false;
       courseStatus.textContent = 'Generating course…';
       try {
@@ -391,6 +401,8 @@
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' failed. ' + error.message;
       } finally {
         courseFields.disabled = false;
+        seed.disabled = generate.disabled = !regenerateMap;
+        updateNext();
         updateNextCourse();
       }
     });
@@ -406,9 +418,7 @@
 
     updateNextCourse();
     updateNext();
-    generateMap().then(mapGenerated => {
-      if (mapGenerated) courseForm.requestSubmit();
-    });
+    refreshMapAndCourse();
   </script>
 </body>
 </html>
