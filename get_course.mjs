@@ -42,15 +42,32 @@ function clearanceFromProhibitedArea({ x, y }, width, height, rectangle) {
   return Math.min(paperClearance, rectangleClearance);
 }
 
+function nextPointToSnap(points, snappedPoints) {
+  if (points.length === 1) return 0;
+  const legLengths = [];
+  let shortestLeg = -1;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const start = snappedPoints[i] ?? points[i];
+    const end = snappedPoints[i + 1] ?? points[i + 1];
+    legLengths.push(Math.hypot(end.x - start.x, end.y - start.y));
+    if (snappedPoints[i] && snappedPoints[i + 1]) continue;
+    if (shortestLeg === -1 || legLengths[i] < legLengths[shortestLeg]) shortestLeg = i;
+  }
+  if (snappedPoints[shortestLeg]) return shortestLeg + 1;
+  if (snappedPoints[shortestLeg + 1]) return shortestLeg;
+  const previousLength = legLengths[shortestLeg - 1] ?? Infinity;
+  const nextLength = legLengths[shortestLeg + 1] ?? Infinity;
+  return previousLength <= nextLength ? shortestLeg : shortestLeg + 1;
+}
+
 function snapCoursePoints(points, boulders, width, height, rectangle) {
   const activeCriteria = boulderRejectionCriteria.filter(rule => rule.enabled);
   const clearance = point => clearanceFromProhibitedArea(point, width, height, rectangle);
   const candidates = boulders.map(boulder => ({ boulder, boulderClearance: clearance(boulder) }));
-  const order = points.map((sketchPoint, pointIndex) => ({
-    sketchPoint, pointIndex, distanceToProhibitedArea: Math.max(0, clearance(sketchPoint)),
-  })).sort((a, b) => a.distanceToProhibitedArea - b.distanceToProhibitedArea || a.pointIndex - b.pointIndex);
   const snappedPoints = new Array(points.length);
-  for (const { sketchPoint, pointIndex } of order) {
+  for (let step = 0; step < points.length; step++) {
+    const pointIndex = nextPointToSnap(points, snappedPoints);
+    const sketchPoint = points[pointIndex];
     let nearest = null, nearestDistanceSquared = Infinity;
     for (const { boulder, boulderClearance } of candidates) {
       const distanceSquared = (boulder.x - sketchPoint.x) ** 2 + (boulder.y - sketchPoint.y) ** 2;
