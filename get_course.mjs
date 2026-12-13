@@ -302,12 +302,11 @@ export function get_course(seed, csvBoulderPositions) {
   const retryRandom = randomStream(BigInt(seed) ^ 0xe7037ed1a0b428dbn);
   let sketchSeed = seed;
   while (true) {
-    const course = tryCoursePlacement(sketchSeed, isPortraitOrientation, random);
-    if (course) {
-      const { metaData } = course;
+    const metaData = tryCoursePlacement(sketchSeed, isPortraitOrientation, random);
+    if (metaData) {
       const coursePoints = snapCoursePoints(metaData.translatedCourseSketchPointsFinal, boulders,
         paperWidth, paperHeight, metaData.selectedMapInformationRectangle);
-      return { coursePoints, ...course };
+      return { coursePoints, metaData };
     }
     sketchSeed = retryRandom() * 2 ** 53;
   }
@@ -341,11 +340,9 @@ function tryCoursePlacement(seed, isPortraitOrientation, random) {
     x: x + dx, y: y + dy,
   }));
   return {
-    metaData: {
-      isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints, translatedCourseSketchPointsTmp,
-      translatedCourseSketchPointsFinal,
-      ...mapInformationAreas,
-    },
     courseSketch: originalCourseSketch,
+    isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints, translatedCourseSketchPointsTmp,
+    translatedCourseSketchPointsFinal,
+    ...mapInformationAreas,
   };
 }
