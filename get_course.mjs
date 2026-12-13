@@ -7,6 +7,7 @@ const a3ShortSideMetres = 2970;
 const a3LongSideMetres = 4200;
 const paperMarginMetres = 400;
 const courseClearanceMetres = 400;
+const prohibitedAreaMarginsMetres = Object.freeze({ outer: 400, inner: 350 });
 const clearanceSquared = (courseClearanceMetres - 1e-6) ** 2;
 const cornerRectangleSearchStepMetres = 25;
 const minimumRectangleWidthMetres = 1000;
@@ -16,7 +17,7 @@ const minimumSnappedLegLengthMetres = 150;
 
 const boulderRejectionCriteria = [
   { name: 'Boulder is in the prohibited area',
-    enabled: true, rejects: ({ boulderClearance }) => boulderClearance <= 0 },
+    enabled: true, rejects: ({ boulderClearance350 }) => boulderClearance350 <= 0 },
   { name: 'Boulder location is already used',
     enabled: true, rejects: ({ boulder, snappedPoints }) =>
       snappedPoints.some(point => point.x === boulder.x && point.y === boulder.y) },
@@ -61,12 +62,12 @@ function readBoulders(path) {
   });
 }
 
-function clearanceFromProhibitedArea({ x, y }, width, height, rectangle) {
-  const paperClearance = Math.min(width / 2 - Math.abs(x), height / 2 - Math.abs(y)) - paperMarginMetres;
+function distanceToLayoutBoundary({ x, y }, width, height, rectangle) {
+  const paperClearance = Math.min(width / 2 - Math.abs(x), height / 2 - Math.abs(y));
   const rectangleClearance = Math.hypot(
     Math.max(rectangle.left - x, 0, x - rectangle.right),
     Math.max(rectangle.bottom - y, 0, y - rectangle.top),
-  ) - courseClearanceMetres;
+  );
   return Math.min(paperClearance, rectangleClearance);
 }
 
@@ -90,17 +91,24 @@ function nextPointToSnap(points, snappedPoints) {
 
 function snapCoursePoints(points, boulders, width, height, rectangle) {
   const activeCriteria = boulderRejectionCriteria.filter(rule => rule.enabled);
-  const clearance = point => clearanceFromProhibitedArea(point, width, height, rectangle);
-  const candidates = boulders.map(boulder => ({ boulder, boulderClearance: clearance(boulder) }));
+  const candidates = boulders.map(boulder => {
+    const distance = distanceToLayoutBoundary(boulder, width, height, rectangle);
+    return {
+      boulder,
+      boulderClearance400: distance - prohibitedAreaMarginsMetres.outer,
+      boulderClearance350: distance - prohibitedAreaMarginsMetres.inner,
+    };
+  });
   const snappedPoints = new Array(points.length);
   for (let step = 0; step < points.length; step++) {
     const pointIndex = nextPointToSnap(points, snappedPoints);
     const sketchPoint = points[pointIndex];
     let nearest = null, nearestDistanceSquared = Infinity;
-    for (const { boulder, boulderClearance } of candidates) {
+    for (const candidateBoulder of candidates) {
+      const { boulder } = candidateBoulder;
       const distanceSquared = (boulder.x - sketchPoint.x) ** 2 + (boulder.y - sketchPoint.y) ** 2;
       if (distanceSquared >= nearestDistanceSquared) continue;
-      const candidate = { boulder, boulderClearance, distanceSquared, sketchPoint, pointIndex, points, snappedPoints };
+      const candidate = { ...candidateBoulder, distanceSquared, sketchPoint, pointIndex, points, snappedPoints };
       if (activeCriteria.some(rule => rule.rejects(candidate))) continue;
       nearest = boulder;
       nearestDistanceSquared = distanceSquared;
@@ -334,7 +342,7 @@ export function get_course(seed, csvBoulderPositions) {
     if (metaData) {
       const coursePoints = snapCoursePoints(metaData.translatedCourseSketchPointsFinal, boulders,
         paperWidth, paperHeight, metaData.selectedMapInformationRectangle);
-      return { coursePoints, metaData };
+      return { coursePoints, metaData: { ...metaData, prohibitedAreaMarginsMetres } };
     }
     sketchSeed = retryRandom() * 2 ** 53;
   }
