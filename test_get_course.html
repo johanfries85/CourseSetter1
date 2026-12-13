@@ -382,6 +382,9 @@
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' · A3 ' + orientation + ' at 1:10,000';
         courseStatus.textContent += ' · Purple shows the snapped course. Red shading marks the prohibited area.';
       } catch (error) {
+        courseMetaData = null;
+        coursePoints = [];
+        drawMap(displayedMap);
         courseStatus.textContent = 'Course seed ' + requestedSeed + ' failed. ' + error.message;
       } finally {
         courseFields.disabled = false;

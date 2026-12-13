@@ -11,6 +11,8 @@ const clearanceSquared = (courseClearanceMetres - 1e-6) ** 2;
 const cornerRectangleSearchStepMetres = 25;
 const minimumRectangleWidthMetres = 1000;
 const minimumRectangleHeightMetres = 600;
+const minimumSnappedAngleDegrees = 75;
+const minimumSnappedLegLengthMetres = 150;
 
 const boulderRejectionCriteria = [
   { name: 'Boulder is in the prohibited area',
@@ -18,7 +20,33 @@ const boulderRejectionCriteria = [
   { name: 'Boulder location is already used',
     enabled: true, rejects: ({ boulder, snappedPoints }) =>
       snappedPoints.some(point => point.x === boulder.x && point.y === boulder.y) },
+  { name: `Snapping creates a course angle narrower than ${minimumSnappedAngleDegrees}°`,
+    enabled: true, rejects: ({ boulder, pointIndex, points, snappedPoints }) =>
+      createsNarrowAngle(boulder, pointIndex, points, snappedPoints) },
+  { name: `Snapping creates a leg shorter than ${minimumSnappedLegLengthMetres} m`,
+    enabled: true, rejects: ({ boulder, pointIndex, points, snappedPoints }) =>
+      [pointIndex - 1, pointIndex + 1].some(index => {
+        const neighbour = snappedPoints[index] ?? points[index];
+        return neighbour && Math.hypot(neighbour.x - boulder.x, neighbour.y - boulder.y) < minimumSnappedLegLengthMetres;
+      }) },
 ];
+
+function createsNarrowAngle(boulder, pointIndex, points, snappedPoints) {
+  const position = index => index === pointIndex ? boulder : (snappedPoints[index] ?? points[index]);
+  const minimumAngle = minimumSnappedAngleDegrees * Math.PI / 180;
+  // Only the angle at the moved point and those at its neighbours can change.
+  const first = Math.max(1, pointIndex - 1);
+  const last = Math.min(points.length - 2, pointIndex + 1);
+  for (let i = first; i <= last; i++) {
+    const before = position(i - 1), vertex = position(i), after = position(i + 1);
+    const ax = before.x - vertex.x, ay = before.y - vertex.y;
+    const bx = after.x - vertex.x, by = after.y - vertex.y;
+    if ((!ax && !ay) || (!bx && !by)) continue;
+    const angle = Math.atan2(Math.abs(ax * by - ay * bx), ax * bx + ay * by);
+    if (angle < minimumAngle - 8 * Number.EPSILON) return true;
+  }
+  return false;
+}
 
 function readBoulders(path) {
   const [header, ...rows] = readFileSync(path, 'utf8').replace(/^\uFEFF/, '').trimEnd().split(/\r?\n/);
@@ -72,7 +100,7 @@ function snapCoursePoints(points, boulders, width, height, rectangle) {
     for (const { boulder, boulderClearance } of candidates) {
       const distanceSquared = (boulder.x - sketchPoint.x) ** 2 + (boulder.y - sketchPoint.y) ** 2;
       if (distanceSquared >= nearestDistanceSquared) continue;
-      const candidate = { boulder, boulderClearance, distanceSquared, sketchPoint, pointIndex, snappedPoints };
+      const candidate = { boulder, boulderClearance, distanceSquared, sketchPoint, pointIndex, points, snappedPoints };
       if (activeCriteria.some(rule => rule.rejects(candidate))) continue;
       nearest = boulder;
       nearestDistanceSquared = distanceSquared;
