@@ -66,9 +66,13 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
     if (rectangle) {
       shade.beginPath();
       shade.roundRect(rectangle.x - clearance, rectangle.y - clearance,
-        rectangle.width + 2 * clearance, rectangle.height + 2 * clearance, clearance);
+        rectangle.width + 2 * clearance, rectangle.height + 2 * clearance,
+        rectangle.radii.map(radius => radius + clearance));
       shade.fill();
-      shade.clearRect(rectangle.x, rectangle.y, rectangle.width, rectangle.height);
+      shade.globalCompositeOperation = 'destination-out';
+      shade.beginPath();
+      shade.roundRect(rectangle.x, rectangle.y, rectangle.width, rectangle.height, rectangle.radii);
+      shade.fill();
     }
     context.save();
     context.globalAlpha = 0.22;
@@ -149,7 +153,15 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
       y: center - (rectangle.top - bounds.center_y) * scale,
       width: (rectangle.right - rectangle.left) * scale,
       height: (rectangle.top - rectangle.bottom) * scale,
+      radii: [0, 0, 0, 0],
     } : null;
+    if (rectangle?.roundedCorner) {
+      const { x, y, radius } = rectangle.roundedCorner;
+      const onRight = x === rectangle.right;
+      const onTop = y === rectangle.top;
+      const cornerIndex = onTop ? (onRight ? 1 : 0) : (onRight ? 2 : 3);
+      rectanglePixels.radii[cornerIndex] = radius * scale;
+    }
     context.clearRect(0, 0, canvas.width, canvas.height);
     context.beginPath();
     context.arc(center, center, bounds.radius * scale, 0, 2 * Math.PI);
@@ -239,7 +251,10 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
       context.save();
       context.strokeStyle = color;
       context.lineWidth = 2;
-      context.strokeRect(rectanglePixels.x, rectanglePixels.y, rectanglePixels.width, rectanglePixels.height);
+      context.beginPath();
+      context.roundRect(rectanglePixels.x, rectanglePixels.y, rectanglePixels.width, rectanglePixels.height,
+        rectanglePixels.radii);
+      context.stroke();
       context.restore();
     }
 

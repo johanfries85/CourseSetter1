@@ -8,16 +8,14 @@ const a3LongSideMetres = 4200;
 const paperMarginMetres = 400;
 const courseClearanceMetres = 400;
 const prohibitedAreaMarginsMetres = Object.freeze({ outer: 400, inner: 350 });
-const clearanceSquared = (courseClearanceMetres - 1e-6) ** 2;
 const cornerRectangleSearchStepMetres = 25;
-const minimumRectangleWidthMetres = 1000;
-const minimumRectangleHeightMetres = 600;
+const minimumRectangleWidthMetres = 1200;
+const minimumRectangleHeightMetres = 740;
+const informationCornerRadiusMetres = 200;
 const minimumSnappedAngleDegrees = 75;
 const minimumSnappedLegLengthMetres = 150;
 
 const boulderRejectionCriteria = [
-  { name: 'Boulder is in the prohibited area',
-    enabled: true, rejects: ({ boulderClearance350 }) => boulderClearance350 <= 0 },
   { name: 'Boulder location is already used',
     enabled: true, rejects: ({ boulder, snappedPoints }) =>
       snappedPoints.some(point => point.x === boulder.x && point.y === boulder.y) },
@@ -29,6 +27,13 @@ const boulderRejectionCriteria = [
       [pointIndex - 1, pointIndex + 1].some(index => {
         const neighbour = snappedPoints[index] ?? points[index];
         return neighbour && Math.hypot(neighbour.x - boulder.x, neighbour.y - boulder.y) < minimumSnappedLegLengthMetres;
+      }) },
+  { name: 'Snapping puts the point or an adjoining leg in the 350 m prohibited area',
+    enabled: true, rejects: ({ boulderClearance350, boulder, pointIndex, points, snappedPoints, rectangle }) =>
+      boulderClearance350 <= 0 ||
+      [pointIndex - 1, pointIndex + 1].some(index => {
+        const neighbour = snappedPoints[index] ?? points[index];
+        return neighbour && legTouchesInformationBuffer(neighbour, boulder, rectangle);
       }) },
 ];
 
@@ -64,10 +69,23 @@ function readBoulders(path) {
 
 function distanceToLayoutBoundary({ x, y }, width, height, rectangle) {
   const paperClearance = Math.min(width / 2 - Math.abs(x), height / 2 - Math.abs(y));
-  const rectangleClearance = Math.hypot(
-    Math.max(rectangle.left - x, 0, x - rectangle.right),
-    Math.max(rectangle.bottom - y, 0, y - rectangle.top),
-  );
+  const { left, right, bottom, top, roundedCorner } = rectangle;
+  const boxDistance = (l, r, b, t) => Math.hypot(Math.max(l - x, 0, x - r), Math.max(b - y, 0, y - t));
+  let rectangleClearance;
+  if (roundedCorner) {
+    const { radius } = roundedCorner;
+    const onRight = roundedCorner.x === right;
+    const onTop = roundedCorner.y === top;
+    const cx = roundedCorner.x + (onRight ? -radius : radius);
+    const cy = roundedCorner.y + (onTop ? -radius : radius);
+    rectangleClearance = Math.min(
+      boxDistance(onRight ? left : cx, onRight ? cx : right, bottom, top),
+      boxDistance(left, right, onTop ? bottom : cy, onTop ? cy : top),
+      Math.max(0, Math.hypot(x - cx, y - cy) - radius),
+    );
+  } else {
+    rectangleClearance = boxDistance(left, right, bottom, top);
+  }
   return Math.min(paperClearance, rectangleClearance);
 }
 
@@ -108,7 +126,9 @@ function snapCoursePoints(points, boulders, width, height, rectangle) {
       const { boulder } = candidateBoulder;
       const distanceSquared = (boulder.x - sketchPoint.x) ** 2 + (boulder.y - sketchPoint.y) ** 2;
       if (distanceSquared >= nearestDistanceSquared) continue;
-      const candidate = { ...candidateBoulder, distanceSquared, sketchPoint, pointIndex, points, snappedPoints };
+      const candidate = {
+        ...candidateBoulder, distanceSquared, sketchPoint, pointIndex, points, snappedPoints, rectangle,
+      };
       if (activeCriteria.some(rule => rule.rejects(candidate))) continue;
       nearest = boulder;
       nearestDistanceSquared = distanceSquared;
@@ -134,22 +154,50 @@ function distanceToSegmentSquared(p, a, b) {
   return (x - t * dx) ** 2 + (y - t * dy) ** 2;
 }
 
-function segmentsTooClose(a, b, c, d) {
+function segmentsTooClose(a, b, c, d, clearanceSquared) {
   if (turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0) return true;
-  return distanceToSegmentSquared(a, c, d) < clearanceSquared ||
-    distanceToSegmentSquared(b, c, d) < clearanceSquared ||
-    distanceToSegmentSquared(c, a, b) < clearanceSquared ||
-    distanceToSegmentSquared(d, a, b) < clearanceSquared;
+  return distanceToSegmentSquared(a, c, d) <= clearanceSquared ||
+    distanceToSegmentSquared(b, c, d) <= clearanceSquared ||
+    distanceToSegmentSquared(c, a, b) <= clearanceSquared ||
+    distanceToSegmentSquared(d, a, b) <= clearanceSquared;
 }
 
-function triangleIsClear(a, b, c, course) {
-  const sign = Math.sign(turn(a, b, c));
+function boxIsTooClose(start, end, width, height, clearance) {
+  if (Math.max(start.x, end.x) < -clearance ||
+      Math.min(start.x, end.x) > width + clearance ||
+      Math.max(start.y, end.y) < -clearance ||
+      Math.min(start.y, end.y) > height + clearance) return false;
+  if ([start, end].some(({ x, y }) => x >= 0 && x <= width && y >= 0 && y <= height)) return true;
+  const corners = [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }];
+  return corners.some((point, index) =>
+    segmentsTooClose(start, end, point, corners[(index + 1) % 4], clearance ** 2));
+}
+
+function roundedBoxIsTooClose(start, end, width, height, radius, clearance) {
+  const center = { x: width - radius, y: height - radius };
+  return boxIsTooClose(start, end, center.x, height, clearance) ||
+    boxIsTooClose(start, end, width, center.y, clearance) ||
+    distanceToSegmentSquared(center, start, end) <= (radius + clearance) ** 2;
+}
+
+function legTouchesInformationBuffer(start, end, rectangle) {
+  const clearance = prohibitedAreaMarginsMetres.inner;
+  // The initial sketch and every accepted boulder are inside the convex paper inset.
+  const { left, right, bottom, top, roundedCorner } = rectangle;
+  const width = right - left, height = top - bottom;
+  const flipX = roundedCorner?.x === left, flipY = roundedCorner?.y === bottom;
+  const local = ({ x, y }) => ({ x: flipX ? right - x : x - left, y: flipY ? top - y : y - bottom });
+  const a = local(start), b = local(end);
+  return roundedCorner
+    ? roundedBoxIsTooClose(a, b, width, height, roundedCorner.radius, clearance)
+    : boxIsTooClose(a, b, width, height, clearance);
+}
+
+function roundedRectangleIsClear(width, height, course) {
+  // Two rectangular slabs and a disk form the rectangle with its far corner rounded.
+  const radius = informationCornerRadiusMetres;
   for (let i = 1; i < course.length; i++) {
-    const start = course[i - 1], end = course[i];
-    if (sign && turn(a, b, start) * sign >= 0 &&
-        turn(b, c, start) * sign >= 0 && turn(c, a, start) * sign >= 0) return false;
-    if (segmentsTooClose(a, b, start, end) || segmentsTooClose(b, c, start, end) ||
-        segmentsTooClose(c, a, start, end)) return false;
+    if (roundedBoxIsTooClose(course[i - 1], course[i], width, height, radius, courseClearanceMetres - 1e-6)) return false;
   }
   return true;
 }
@@ -170,17 +218,10 @@ function findPotentialCornerRectangles(points, width, height, shifts) {
     const course = points.map(({ x, y }) => ({
       x: (x + shiftX - corner.x) * corner.sx, y: (y + shiftY - corner.y) * corner.sy,
     }));
-    const origin = { x: 0, y: 0 };
     let bestWidth = 0, bestHeight = 0;
 
     function tryWidth(rectangleWidth) {
-      const alongX = { x: rectangleWidth, y: 0 };
-      function isClear(rectangleHeight) {
-        const opposite = { x: rectangleWidth, y: rectangleHeight };
-        const alongY = { x: 0, y: rectangleHeight };
-        return triangleIsClear(origin, alongX, opposite, course) &&
-          triangleIsClear(origin, opposite, alongY, course);
-      }
+      const isClear = rectangleHeight => roundedRectangleIsClear(rectangleWidth, rectangleHeight, course);
 
       if (!isClear(minimumRectangleHeightMetres)) return;
       let low = minimumRectangleHeightMetres, high = maxHeight;
@@ -215,6 +256,7 @@ function findPotentialCornerRectangles(points, width, height, shifts) {
     return {
       left: Math.min(corner.x, endX), right: Math.max(corner.x, endX),
       bottom: Math.min(corner.y, endY), top: Math.max(corner.y, endY),
+      roundedCorner: { x: endX, y: endY, radius: informationCornerRadiusMetres },
     };
   });
 }
@@ -253,7 +295,9 @@ function findPotentialMapInformationAreas(points, width, height) {
   let selectedMapInformationRectangle = null;
   for (const [index, rectangle] of candidates.entries()) {
     if (!rectangle) continue;
-    const area = (rectangle.right - rectangle.left) * (rectangle.top - rectangle.bottom);
+    const radius = rectangle.roundedCorner?.radius ?? 0;
+    const area = (rectangle.right - rectangle.left) * (rectangle.top - rectangle.bottom) -
+      radius ** 2 * (1 - Math.PI / 4);
     const distanceSquared = ((rectangle.left + rectangle.right) / 2 - left) ** 2 +
       ((rectangle.bottom + rectangle.top) / 2 - top) ** 2;
     const tiedArea = Math.abs(area - largestArea) <= 1e-6;
