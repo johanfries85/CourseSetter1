@@ -1,5 +1,7 @@
-import { readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, parse } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { get_course_sketch } from './get_course_sketch.mjs';
 import { randomStream } from './random_stream.mjs';
 
@@ -14,6 +16,21 @@ const minimumRectangleHeightMetres = 740;
 const informationCornerRadiusMetres = 200;
 const minimumSnappedAngleDegrees = 75;
 const minimumSnappedLegLengthMetres = 150;
+const gitHash = readGitHash();
+
+function readGitHash() {
+  // A checkout or submodule has its own .git entry. A source-only copy may not.
+  if (!existsSync(new URL('./.git', import.meta.url))) return null;
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: fileURLToPath(new URL('.', import.meta.url)),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
 
 const boulderRejectionCriteria = [
   { name: 'Boulder location is already used',
@@ -386,7 +403,7 @@ export function get_course(seed, csvBoulderPositions) {
     if (metaData) {
       const coursePoints = snapCoursePoints(metaData.translatedCourseSketchPointsFinal, boulders,
         paperWidth, paperHeight, metaData.selectedMapInformationRectangle);
-      return { coursePoints, metaData: { ...metaData, prohibitedAreaMarginsMetres } };
+      return { coursePoints, metaData: { ...metaData, prohibitedAreaMarginsMetres, git_hash: gitHash } };
     }
     sketchSeed = retryRandom() * 2 ** 53;
   }
