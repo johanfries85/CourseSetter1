@@ -256,12 +256,31 @@ export function get_course_sketch(seed) {
   while (true) {
     try {
       const sketch = tryCourseSketch(attemptSeed);
-      if (sketch) return sketch;
+      if (sketch) {
+        const headingRandom = randomStream(BigInt(seed) ^ 0x8ebc6af09c88c6e3n);
+        const heading = (1 - 2 * headingRandom()) * Math.PI;
+        return rotateSketch(sketch, heading);
+      }
     } catch (error) {
       if (!(error instanceof LegLengthAttemptsExhaustedError)) throw error;
     }
     attemptSeed = retryRandom() * 2 ** 53;
   }
+}
+
+function rotateSketch(sketch, heading) {
+  const cosine = Math.cos(heading), sine = Math.sin(heading);
+  const points = sketch.points.map(({ x, y }) => ({
+    x: x * cosine - y * sine,
+    y: x * sine + y * cosine,
+  }));
+  const legDirections = sketch.legDirections.map(direction => {
+    const rotated = direction + heading;
+    if (rotated > Math.PI) return rotated - 2 * Math.PI;
+    if (rotated <= -Math.PI) return rotated + 2 * Math.PI;
+    return rotated;
+  });
+  return { ...sketch, points, legDirections };
 }
 
 function tryCourseSketch(seed) {

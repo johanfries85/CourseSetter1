@@ -37,7 +37,7 @@
   </section>
   <section aria-labelledby="results-title">
     <h2 id="results-title">Realizations</h2>
-    <p class="note">The first leg points right. S and F mark the two ends of the sketch. Each plot is fitted to its own extent.</p>
+    <p class="note">S and F mark the two ends of the sketch. Each plot is fitted to its own extent.</p>
     <p id="seed-status" role="status" hidden></p>
     <ul id="rows"></ul>
   </section>
@@ -107,7 +107,7 @@
       canvas.width = 480;
       canvas.height = 320;
       canvas.setAttribute('role', 'img');
-      canvas.setAttribute('aria-label', 'Course sketch for seed ' + seed + ', first leg pointing right');
+      canvas.setAttribute('aria-label', 'Course sketch for seed ' + seed);
       drawSketch(canvas, points);
       row.append(canvas, element('p', '', bendingAngles.length
         ? 'Bends: ' + bendingAngles.map(angle => (angle * 180 / Math.PI).toFixed(1) + '°').join(', ')
