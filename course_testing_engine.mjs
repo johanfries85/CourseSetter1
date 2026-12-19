@@ -368,6 +368,8 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
       drawMap(displayedMap);
       const orientation = metaData.isPortraitOrientation ? 'portrait' : 'landscape';
       courseStatus.textContent = 'Course seed ' + requestedSeed + ' · A3 ' + orientation + ' at 1:10,000';
+      const preferred = metaData.preferredLayoutConfiguration;
+      if (preferred) courseStatus.textContent += ` · Sketch layout ${preferred.configuration}, title height ${preferred.goodnessNumber.toFixed(2)} m`;
       if (useCourseExport) courseStatus.textContent += ' · Exported course_points.csv and course_metadata.json.';
       courseStatus.textContent += ' · Red marks the 350 m prohibited area. Amber extends it to 400 m.';
     } catch (error) {

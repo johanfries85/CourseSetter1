@@ -81,7 +81,8 @@ createServer((request, response) => {
       return;
     }
     if (url.pathname === '/get-course') {
-      send(response, 200, 'application/json', JSON.stringify(get_course(seed, csvPath)));
+      const { generation } = JSON.parse(readFileSync(metadataPath, 'utf8'));
+      send(response, 200, 'application/json', JSON.stringify(get_course(seed, csvPath, generation?.seed ?? 1)));
       return;
     }
     if (url.pathname === '/generate-course') {

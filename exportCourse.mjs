@@ -24,11 +24,11 @@ export function exportCourse(seed, boulderPositionsCsvPath, mapMetadataPath, cou
     throw new TypeError('The map inputs and course outputs must use distinct paths.');
   }
 
-  const { map_id: mapId } = JSON.parse(readFileSync(mapMetadataPath, 'utf8'));
+  const { map_id: mapId, generation } = JSON.parse(readFileSync(mapMetadataPath, 'utf8'));
   if (typeof mapId !== 'string' || !mapId.trim()) {
     throw new TypeError('The map metadata must contain a non-empty map_id.');
   }
-  const { coursePoints, metaData } = get_course(seed, boulderPositionsCsvPath);
+  const { coursePoints, metaData } = get_course(seed, boulderPositionsCsvPath, generation?.seed ?? 1);
   const courseMetaData = { format_version: 1, map_id: mapId, course_seed: seed, ...metaData };
   const csv = ['x,y', ...coursePoints.map(({ x, y }) => `${x},${y}`), ''].join('\n');
   writeCourseFiles(destinations, [csv, JSON.stringify(courseMetaData, null, 2) + '\n']);

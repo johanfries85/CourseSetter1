@@ -4,6 +4,7 @@ import { isAbsolute, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { get_course_sketch } from './get_course_sketch.mjs';
 import { randomStream } from './random_stream.mjs';
+import { evaluate_layout_configurations } from './evaluate_layout_configurations.mjs';
 
 const a3ShortSideMetres = 2970;
 const a3LongSideMetres = 4200;
@@ -16,7 +17,23 @@ const minimumRectangleHeightMetres = 740;
 const informationCornerRadiusMetres = 200;
 const minimumSnappedAngleDegrees = 75;
 const minimumSnappedLegLengthMetres = 150;
+const courseLayoutMargin = 420;
+const frameMargin = 42;
+const dispositionPriority = ['I', 'V', 'H'];
+const cornerPriority = ['TL', 'TR', 'BL', 'BR'];
 const gitHash = readGitHash();
+
+function preferredLayoutConfiguration(points, title, isLandscape) {
+  const results = evaluate_layout_configurations(points.map(({ x, y }) => [x, y]),
+    courseLayoutMargin, title, isLandscape, frameMargin);
+  return results.filter(result => result.feasible).sort((a, b) => {
+    const [cornerA, dispositionA] = a.configuration.split('-');
+    const [cornerB, dispositionB] = b.configuration.split('-');
+    return b.goodnessNumber - a.goodnessNumber ||
+      dispositionPriority.indexOf(dispositionA) - dispositionPriority.indexOf(dispositionB) ||
+      cornerPriority.indexOf(cornerA) - cornerPriority.indexOf(cornerB);
+  })[0] ?? null;
+}
 
 function readGitHash() {
   // A checkout or submodule has its own .git entry. A source-only copy may not.
@@ -306,10 +323,7 @@ function findPotentialMapInformationAreas(points, width, height) {
     [shifts.right, shifts.down], [shifts.left, shifts.down],
     [shifts.left, shifts.up], [shifts.right, shifts.up],
   ];
-  let largestArea = 0;
-  let closestToTopLeft = Infinity;
-  let finalTranslation = null;
-  let selectedMapInformationRectangle = null;
+  const placements = [];
   for (const [index, rectangle] of candidates.entries()) {
     if (!rectangle) continue;
     const radius = rectangle.roundedCorner?.radius ?? 0;
@@ -317,15 +331,11 @@ function findPotentialMapInformationAreas(points, width, height) {
       radius ** 2 * (1 - Math.PI / 4);
     const distanceSquared = ((rectangle.left + rectangle.right) / 2 - left) ** 2 +
       ((rectangle.bottom + rectangle.top) / 2 - top) ** 2;
-    const tiedArea = Math.abs(area - largestArea) <= 1e-6;
-    if ((!tiedArea && area > largestArea) || (tiedArea && distanceSquared < closestToTopLeft)) {
-      largestArea = area;
-      closestToTopLeft = distanceSquared;
-      finalTranslation = translations[index];
-      selectedMapInformationRectangle = rectangle;
-    }
+    placements.push({ rectangle, translation: translations[index], area, distanceSquared });
   }
-  return { mapInformationSideStrips, mapInformationCornerRectangles, finalTranslation, selectedMapInformationRectangle };
+  placements.sort((a, b) => Math.abs(a.area - b.area) <= 1e-6
+    ? a.distanceSquared - b.distanceSquared : b.area - a.area);
+  return { mapInformationSideStrips, mapInformationCornerRectangles, placements };
 }
 
 function rotateToFit(points, width, height, random) {
@@ -384,8 +394,13 @@ function rotateToFit(points, width, height, random) {
   return rotate(last.start + last.span + halfTurn);
 }
 
-export function get_course(seed, csvBoulderPositions) {
+// For callers without map seed provenance, use the title Boulder Forest 1.
+export function get_course(seed, csvBoulderPositions, mapSeed = 1) {
   if (!Number.isSafeInteger(seed)) throw new TypeError('The course seed must be a safe integer.');
+  if (!Number.isInteger(mapSeed) || mapSeed < 1 || mapSeed > 9999) {
+    throw new RangeError('The map seed must be an integer from 1 to 9999.');
+  }
+  const title = 'Boulder Forest ' + mapSeed;
   if (typeof csvBoulderPositions !== 'string' || !isAbsolute(csvBoulderPositions) ||
       (process.platform === 'win32' && parse(csvBoulderPositions).root.length === 1)) {
     throw new TypeError('Provide the full path to the boulder CSV.');
@@ -399,7 +414,7 @@ export function get_course(seed, csvBoulderPositions) {
   const retryRandom = randomStream(BigInt(seed) ^ 0xe7037ed1a0b428dbn);
   let sketchSeed = seed;
   while (true) {
-    const metaData = tryCoursePlacement(sketchSeed, isPortraitOrientation, random);
+    const metaData = tryCoursePlacement(sketchSeed, isPortraitOrientation, random, title);
     if (metaData) {
       const coursePoints = snapCoursePoints(metaData.translatedCourseSketchPointsFinal, boulders,
         paperWidth, paperHeight, metaData.selectedMapInformationRectangle);
@@ -409,7 +424,7 @@ export function get_course(seed, csvBoulderPositions) {
   }
 }
 
-function tryCoursePlacement(seed, isPortraitOrientation, random) {
+function tryCoursePlacement(seed, isPortraitOrientation, random, title) {
   const originalCourseSketch = get_course_sketch(seed);
   const { points } = originalCourseSketch;
   const meanX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
@@ -429,17 +444,23 @@ function tryCoursePlacement(seed, isPortraitOrientation, random) {
   const translatedCourseSketchPointsTmp = rotatedCourseSketchPoints.map(({ x, y }) => ({
     x: x - centerX, y: y - centerY,
   }));
-  const { finalTranslation, ...mapInformationAreas } =
+  const { placements, ...mapInformationAreas } =
     findPotentialMapInformationAreas(translatedCourseSketchPointsTmp, paperWidth, paperHeight);
-  if (!finalTranslation) return null;
-  const [dx, dy] = finalTranslation;
-  const translatedCourseSketchPointsFinal = translatedCourseSketchPointsTmp.map(({ x, y }) => ({
-    x: x + dx, y: y + dy,
-  }));
-  return {
-    courseSketch: originalCourseSketch,
-    isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints, translatedCourseSketchPointsTmp,
-    translatedCourseSketchPointsFinal,
-    ...mapInformationAreas,
-  };
+  // Prefer the existing largest information rectangle, then try the other valid placements.
+  for (const { translation: [dx, dy], rectangle } of placements) {
+    const translatedCourseSketchPointsFinal = translatedCourseSketchPointsTmp.map(({ x, y }) => ({
+      x: x + dx, y: y + dy,
+    }));
+    const preferred = preferredLayoutConfiguration(translatedCourseSketchPointsFinal, title, !isPortraitOrientation);
+    if (!preferred) continue;
+    return {
+      courseSketch: originalCourseSketch,
+      isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints, translatedCourseSketchPointsTmp,
+      translatedCourseSketchPointsFinal,
+      ...mapInformationAreas,
+      selectedMapInformationRectangle: rectangle,
+      preferredLayoutConfiguration: preferred,
+    };
+  }
+  return null;
 }
