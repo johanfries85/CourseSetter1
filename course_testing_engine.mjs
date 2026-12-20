@@ -15,10 +15,8 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
   const showBoulders = document.querySelector('#show-boulders');
   const showInset = document.querySelector('#show-inset');
   const showProhibited = document.querySelector('#show-prohibited');
-  const showRectangle = document.querySelector('#show-rectangle');
+  const showLayoutArea = document.querySelector('#show-layout-area');
   const showSketch = document.querySelector('#show-sketch');
-  const courseOutlineDistanceMetres = 400;
-  const paperInsetMetres = 400;
   let displayedMap;
   let courseMetaData;
   let coursePoints = [];
@@ -51,7 +49,20 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
     context.drawImage(layer, 0, 0);
   }
 
-  function drawProhibitedArea(context, paper, rectangle, clearance, color) {
+  function fillBufferedPolygon(context, area, radius) {
+    context.beginPath();
+    context.moveTo(area.polygon[0].x, area.polygon[0].y);
+    for (const point of area.polygon.slice(1)) context.lineTo(point.x, point.y);
+    context.closePath();
+    context.fill();
+    if (radius > 0) {
+      context.lineWidth = 2 * radius;
+      context.lineJoin = 'round';
+      context.stroke();
+    }
+  }
+
+  function drawProhibitedArea(context, paper, area, clearance, color) {
     const layer = document.createElement('canvas');
     layer.width = canvas.width;
     layer.height = canvas.height;
@@ -63,16 +74,11 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
     shade.fillStyle = color;
     shade.fillRect(x, y, width, height);
     shade.clearRect(x + clearance, y + clearance, width - 2 * clearance, height - 2 * clearance);
-    if (rectangle) {
-      shade.beginPath();
-      shade.roundRect(rectangle.x - clearance, rectangle.y - clearance,
-        rectangle.width + 2 * clearance, rectangle.height + 2 * clearance,
-        rectangle.radii.map(radius => radius + clearance));
-      shade.fill();
+    if (area) {
+      shade.strokeStyle = color;
+      fillBufferedPolygon(shade, area, area.radius + clearance);
       shade.globalCompositeOperation = 'destination-out';
-      shade.beginPath();
-      shade.roundRect(rectangle.x, rectangle.y, rectangle.width, rectangle.height, rectangle.radii);
-      shade.fill();
+      fillBufferedPolygon(shade, area, area.radius);
     }
     context.save();
     context.globalAlpha = 0.22;
@@ -139,6 +145,7 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
     const a3LongSideMetres = 4200;
     const points = courseMetaData?.translatedCourseSketchPointsFinal ?? [];
     const snappedPoints = coursePoints;
+    const courseOutlineDistanceMetres = courseMetaData?.sketchLayoutMargin ?? 0;
     const sketchExtent = Math.max(0, ...[...points, ...snappedPoints].map(({ x, y }) =>
       Math.max(Math.abs(x - bounds.center_x), Math.abs(y - bounds.center_y)))) +
       (points.length ? courseOutlineDistanceMetres : 0);
@@ -147,21 +154,12 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
     const extent = courseMetaData ? Math.max(bounds.radius, sketchExtent,
       Math.abs(bounds.center_x) + paperWidth / 2, Math.abs(bounds.center_y) + paperHeight / 2) : bounds.radius;
     const scale = (center - 24) / extent;
-    const rectangle = courseMetaData?.selectedMapInformationRectangle;
-    const rectanglePixels = rectangle ? {
-      x: center + (rectangle.left - bounds.center_x) * scale,
-      y: center - (rectangle.top - bounds.center_y) * scale,
-      width: (rectangle.right - rectangle.left) * scale,
-      height: (rectangle.top - rectangle.bottom) * scale,
-      radii: [0, 0, 0, 0],
+    const area = courseMetaData?.layoutRemovalArea;
+    const areaPixels = area ? {
+      polygon: area.polygon.map(([x, y]) => ({ x: center + (x - bounds.center_x) * scale,
+        y: center - (y - bounds.center_y) * scale })),
+      radius: area.radius * scale,
     } : null;
-    if (rectangle?.roundedCorner) {
-      const { x, y, radius } = rectangle.roundedCorner;
-      const onRight = x === rectangle.right;
-      const onTop = y === rectangle.top;
-      const cornerIndex = onTop ? (onRight ? 1 : 0) : (onRight ? 2 : 3);
-      rectanglePixels.radii[cornerIndex] = radius * scale;
-    }
     context.clearRect(0, 0, canvas.width, canvas.height);
     context.beginPath();
     context.arc(center, center, bounds.radius * scale, 0, 2 * Math.PI);
@@ -184,17 +182,19 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
       const height = paperHeight * scale;
       const left = center - bounds.center_x * scale - width / 2;
       const top = center + bounds.center_y * scale - height / 2;
-      const margin = paperInsetMetres * scale;
+      const frame = courseMetaData.frameMargin * scale;
+      const margin = (courseMetaData.frameMargin + courseMetaData.sketchLayoutMargin) * scale;
       if (showProhibited.checked) {
-        const paper = { x: left, y: top, width, height };
-        const { outer, inner } = courseMetaData.prohibitedAreaMarginsMetres;
-        drawProhibitedArea(context, paper, rectanglePixels, outer * scale, '#c88a18');
-        drawProhibitedArea(context, paper, rectanglePixels, inner * scale, '#b53030');
+        const paper = { x: left + frame, y: top + frame, width: width - 2 * frame, height: height - 2 * frame };
+        drawProhibitedArea(context, paper, areaPixels, courseMetaData.sketchLayoutMargin * scale, '#c88a18');
+        drawProhibitedArea(context, paper, areaPixels, courseMetaData.courseLayoutMargin * scale, '#b53030');
       }
       context.save();
       context.strokeStyle = '#9b246d';
       context.lineWidth = 3;
       context.strokeRect(left, top, width, height);
+      context.lineWidth = 1.5;
+      context.strokeRect(left + frame, top + frame, width - 2 * frame, height - 2 * frame);
       if (showInset.checked) {
         context.lineWidth = 1.5;
         context.setLineDash([8, 6]);
@@ -243,19 +243,16 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
       drawCourseSymbols(context, pixels, scale);
     }
 
-    if (showRectangle.checked && rectangle) {
-      const width = rectangle.right - rectangle.left;
-      const height = rectangle.top - rectangle.bottom;
-      const isSideStrip = Math.abs(width - paperWidth) < 1e-8 || Math.abs(height - paperHeight) < 1e-8;
-      const color = isSideStrip ? '#315e9d' : '#b53030';
-      context.save();
-      context.strokeStyle = color;
-      context.lineWidth = 2;
-      context.beginPath();
-      context.roundRect(rectanglePixels.x, rectanglePixels.y, rectanglePixels.width, rectanglePixels.height,
-        rectanglePixels.radii);
-      context.stroke();
-      context.restore();
+    if (showLayoutArea.checked && areaPixels) {
+      const layer = document.createElement('canvas');
+      layer.width = canvas.width;
+      layer.height = canvas.height;
+      const outline = layer.getContext('2d');
+      outline.fillStyle = outline.strokeStyle = '#b53030';
+      fillBufferedPolygon(outline, areaPixels, areaPixels.radius + 1);
+      outline.globalCompositeOperation = 'destination-out';
+      fillBufferedPolygon(outline, areaPixels, Math.max(0, areaPixels.radius - 1));
+      context.drawImage(layer, 0, 0);
     }
 
     context.save();
@@ -369,9 +366,9 @@ export function startCourseTesting({ useCourseExport = false } = {}) {
       const orientation = metaData.isPortraitOrientation ? 'portrait' : 'landscape';
       courseStatus.textContent = 'Course seed ' + requestedSeed + ' · A3 ' + orientation + ' at 1:10,000';
       const preferred = metaData.preferredLayoutConfiguration;
-      if (preferred) courseStatus.textContent += ` · Sketch layout ${preferred.configuration}, title height ${preferred.goodnessNumber.toFixed(2)} m`;
+      if (preferred) courseStatus.textContent += ` · Sketch layout ${preferred.configuration}, title height ${preferred.goodnessNumber.toFixed(2)} m, clearance ${preferred.clearance.toFixed(1)} m`;
       if (useCourseExport) courseStatus.textContent += ' · Exported course_points.csv and course_metadata.json.';
-      courseStatus.textContent += ' · Red marks the 350 m prohibited area. Amber extends it to 400 m.';
+      courseStatus.textContent += ` · Red marks the ${metaData.courseLayoutMargin} m snapping margin. Amber extends it to the ${metaData.sketchLayoutMargin} m sketch margin.`;
     } catch (error) {
       courseMetaData = null;
       coursePoints = [];

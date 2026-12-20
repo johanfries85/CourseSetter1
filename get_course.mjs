@@ -4,34 +4,15 @@ import { isAbsolute, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { get_course_sketch } from './get_course_sketch.mjs';
 import { randomStream } from './random_stream.mjs';
-import { evaluate_layout_configurations } from './evaluate_layout_configurations.mjs';
+import { polygonClearance } from './evaluate_layout_configurations.mjs';
+import { optimize_course_placement } from './optimize_course_placement.mjs';
 
 const a3ShortSideMetres = 2970;
 const a3LongSideMetres = 4200;
-const paperMarginMetres = 400;
-const courseClearanceMetres = 400;
-const prohibitedAreaMarginsMetres = Object.freeze({ outer: 400, inner: 350 });
-const cornerRectangleSearchStepMetres = 25;
-const minimumRectangleWidthMetres = 1200;
-const minimumRectangleHeightMetres = 740;
-const informationCornerRadiusMetres = 200;
+const sketchLayoutMarginAllowance = 50;
 const minimumSnappedAngleDegrees = 75;
 const minimumSnappedLegLengthMetres = 150;
-const dispositionPriority = ['I', 'V', 'H'];
-const cornerPriority = ['TL', 'TR', 'BL', 'BR'];
 const gitHash = readGitHash();
-
-function preferredLayoutConfiguration(points, title, isLandscape, courseLayoutMargin, frameMargin) {
-  const results = evaluate_layout_configurations(points.map(({ x, y }) => [x, y]),
-    courseLayoutMargin, title, isLandscape, frameMargin);
-  return results.filter(result => result.feasible).sort((a, b) => {
-    const [cornerA, dispositionA] = a.configuration.split('-');
-    const [cornerB, dispositionB] = b.configuration.split('-');
-    return b.goodnessNumber - a.goodnessNumber ||
-      dispositionPriority.indexOf(dispositionA) - dispositionPriority.indexOf(dispositionB) ||
-      cornerPriority.indexOf(cornerA) - cornerPriority.indexOf(cornerB);
-  })[0] ?? null;
-}
 
 function readGitHash() {
   // A checkout or submodule has its own .git entry. A source-only copy may not.
@@ -60,12 +41,12 @@ const boulderRejectionCriteria = [
         const neighbour = snappedPoints[index] ?? points[index];
         return neighbour && Math.hypot(neighbour.x - boulder.x, neighbour.y - boulder.y) < minimumSnappedLegLengthMetres;
       }) },
-  { name: 'Snapping puts the point or an adjoining leg in the 350 m prohibited area',
-    enabled: true, rejects: ({ boulderClearance350, boulder, pointIndex, points, snappedPoints, rectangle }) =>
-      boulderClearance350 <= 0 ||
+  { name: 'Snapping puts the point or an adjoining leg closer than courseLayoutMargin to the layout area or map frame',
+    enabled: true, rejects: ({ boulderClearance, boulder, pointIndex, points, snappedPoints, layoutRemovalArea, courseLayoutMargin }) =>
+      boulderClearance < courseLayoutMargin ||
       [pointIndex - 1, pointIndex + 1].some(index => {
         const neighbour = snappedPoints[index] ?? points[index];
-        return neighbour && legTouchesInformationBuffer(neighbour, boulder, rectangle);
+        return neighbour && layoutClearance([neighbour, boulder], layoutRemovalArea) < courseLayoutMargin;
       }) },
 ];
 
@@ -99,26 +80,8 @@ function readBoulders(path) {
   });
 }
 
-function distanceToLayoutBoundary({ x, y }, width, height, rectangle) {
-  const paperClearance = Math.min(width / 2 - Math.abs(x), height / 2 - Math.abs(y));
-  const { left, right, bottom, top, roundedCorner } = rectangle;
-  const boxDistance = (l, r, b, t) => Math.hypot(Math.max(l - x, 0, x - r), Math.max(b - y, 0, y - t));
-  let rectangleClearance;
-  if (roundedCorner) {
-    const { radius } = roundedCorner;
-    const onRight = roundedCorner.x === right;
-    const onTop = roundedCorner.y === top;
-    const cx = roundedCorner.x + (onRight ? -radius : radius);
-    const cy = roundedCorner.y + (onTop ? -radius : radius);
-    rectangleClearance = Math.min(
-      boxDistance(onRight ? left : cx, onRight ? cx : right, bottom, top),
-      boxDistance(left, right, onTop ? bottom : cy, onTop ? cy : top),
-      Math.max(0, Math.hypot(x - cx, y - cy) - radius),
-    );
-  } else {
-    rectangleClearance = boxDistance(left, right, bottom, top);
-  }
-  return Math.min(paperClearance, rectangleClearance);
+function layoutClearance(points, { polygon, radius }) {
+  return polygonClearance(points.map(({ x, y }) => [x, y]), polygon) - radius;
 }
 
 function nextPointToSnap(points, snappedPoints) {
@@ -139,14 +102,14 @@ function nextPointToSnap(points, snappedPoints) {
   return previousLength <= nextLength ? shortestLeg : shortestLeg + 1;
 }
 
-function snapCoursePoints(points, boulders, width, height, rectangle) {
+function snapCoursePoints(points, boulders, frameWidth, frameHeight, layoutRemovalArea, courseLayoutMargin, mapSeed, seed) {
   const activeCriteria = boulderRejectionCriteria.filter(rule => rule.enabled);
   const candidates = boulders.map(boulder => {
-    const distance = distanceToLayoutBoundary(boulder, width, height, rectangle);
+    const distance = Math.min(frameWidth / 2 - Math.abs(boulder.x), frameHeight / 2 - Math.abs(boulder.y),
+      layoutClearance([boulder], layoutRemovalArea));
     return {
       boulder,
-      boulderClearance400: distance - prohibitedAreaMarginsMetres.outer,
-      boulderClearance350: distance - prohibitedAreaMarginsMetres.inner,
+      boulderClearance: distance,
     };
   });
   const snappedPoints = new Array(points.length);
@@ -159,181 +122,19 @@ function snapCoursePoints(points, boulders, width, height, rectangle) {
       const distanceSquared = (boulder.x - sketchPoint.x) ** 2 + (boulder.y - sketchPoint.y) ** 2;
       if (distanceSquared >= nearestDistanceSquared) continue;
       const candidate = {
-        ...candidateBoulder, distanceSquared, sketchPoint, pointIndex, points, snappedPoints, rectangle,
+        ...candidateBoulder, distanceSquared, sketchPoint, pointIndex, points, snappedPoints, layoutRemovalArea, courseLayoutMargin,
       };
       if (activeCriteria.some(rule => rule.rejects(candidate))) continue;
       nearest = boulder;
       nearestDistanceSquared = distanceSquared;
     }
     if (!nearest) {
-      const label = pointIndex === 0 ? 'start' : pointIndex === points.length - 1 ? 'finish' : `control ${pointIndex}`;
-      throw new RangeError(`No eligible boulder for the ${label}.`);
+      const label = pointIndex === 0 ? 'the start' : pointIndex === points.length - 1 ? 'the finish' : `control ${pointIndex}`;
+      throw new RangeError(`No eligible boulder for ${label} (map seed ${mapSeed}, course seed ${seed}).`);
     }
     snappedPoints[pointIndex] = nearest;
   }
   return snappedPoints;
-}
-
-function turn(a, b, p) {
-  return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-}
-
-function distanceToSegmentSquared(p, a, b) {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const x = p.x - a.x, y = p.y - a.y;
-  const lengthSquared = dx ** 2 + dy ** 2;
-  const t = lengthSquared ? Math.max(0, Math.min(1, (x * dx + y * dy) / lengthSquared)) : 0;
-  return (x - t * dx) ** 2 + (y - t * dy) ** 2;
-}
-
-function segmentsTooClose(a, b, c, d, clearanceSquared) {
-  if (turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0) return true;
-  return distanceToSegmentSquared(a, c, d) <= clearanceSquared ||
-    distanceToSegmentSquared(b, c, d) <= clearanceSquared ||
-    distanceToSegmentSquared(c, a, b) <= clearanceSquared ||
-    distanceToSegmentSquared(d, a, b) <= clearanceSquared;
-}
-
-function boxIsTooClose(start, end, width, height, clearance) {
-  if (Math.max(start.x, end.x) < -clearance ||
-      Math.min(start.x, end.x) > width + clearance ||
-      Math.max(start.y, end.y) < -clearance ||
-      Math.min(start.y, end.y) > height + clearance) return false;
-  if ([start, end].some(({ x, y }) => x >= 0 && x <= width && y >= 0 && y <= height)) return true;
-  const corners = [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }];
-  return corners.some((point, index) =>
-    segmentsTooClose(start, end, point, corners[(index + 1) % 4], clearance ** 2));
-}
-
-function roundedBoxIsTooClose(start, end, width, height, radius, clearance) {
-  const center = { x: width - radius, y: height - radius };
-  return boxIsTooClose(start, end, center.x, height, clearance) ||
-    boxIsTooClose(start, end, width, center.y, clearance) ||
-    distanceToSegmentSquared(center, start, end) <= (radius + clearance) ** 2;
-}
-
-function legTouchesInformationBuffer(start, end, rectangle) {
-  const clearance = prohibitedAreaMarginsMetres.inner;
-  // The initial sketch and every accepted boulder are inside the convex paper inset.
-  const { left, right, bottom, top, roundedCorner } = rectangle;
-  const width = right - left, height = top - bottom;
-  const flipX = roundedCorner?.x === left, flipY = roundedCorner?.y === bottom;
-  const local = ({ x, y }) => ({ x: flipX ? right - x : x - left, y: flipY ? top - y : y - bottom });
-  const a = local(start), b = local(end);
-  return roundedCorner
-    ? roundedBoxIsTooClose(a, b, width, height, roundedCorner.radius, clearance)
-    : boxIsTooClose(a, b, width, height, clearance);
-}
-
-function roundedRectangleIsClear(width, height, course) {
-  // Two rectangular slabs and a disk form the rectangle with its far corner rounded.
-  const radius = informationCornerRadiusMetres;
-  for (let i = 1; i < course.length; i++) {
-    if (roundedBoxIsTooClose(course[i - 1], course[i], width, height, radius, courseClearanceMetres - 1e-6)) return false;
-  }
-  return true;
-}
-
-function findPotentialCornerRectangles(points, width, height, shifts) {
-  const corners = [
-    { x: -width / 2, y: height / 2, sx: 1, sy: -1 },
-    { x: width / 2, y: height / 2, sx: -1, sy: -1 },
-    { x: width / 2, y: -height / 2, sx: -1, sy: 1 },
-    { x: -width / 2, y: -height / 2, sx: 1, sy: 1 },
-  ];
-  // Keep proper rectangles distinct from full-width and full-height strips.
-  const maxWidth = width - 0.1;
-  const maxHeight = height - 0.1;
-  return corners.map(corner => {
-    const shiftX = corner.sx > 0 ? shifts.right : shifts.left;
-    const shiftY = corner.sy > 0 ? shifts.up : shifts.down;
-    const course = points.map(({ x, y }) => ({
-      x: (x + shiftX - corner.x) * corner.sx, y: (y + shiftY - corner.y) * corner.sy,
-    }));
-    let bestWidth = 0, bestHeight = 0;
-
-    function tryWidth(rectangleWidth) {
-      const isClear = rectangleHeight => roundedRectangleIsClear(rectangleWidth, rectangleHeight, course);
-
-      if (!isClear(minimumRectangleHeightMetres)) return;
-      let low = minimumRectangleHeightMetres, high = maxHeight;
-      if (isClear(maxHeight)) {
-        low = maxHeight;
-      } else {
-        for (let i = 0; i < 16; i++) {
-          const middle = (low + high) / 2;
-          if (isClear(middle)) low = middle;
-          else high = middle;
-        }
-      }
-      if (rectangleWidth * low > bestWidth * bestHeight) {
-        bestWidth = rectangleWidth;
-        bestHeight = low;
-      }
-    }
-
-    const widthRange = maxWidth - minimumRectangleWidthMetres;
-    const steps = Math.ceil(widthRange / cornerRectangleSearchStepMetres);
-    for (let i = 0; i <= steps; i++) {
-      tryWidth(minimumRectangleWidthMetres + widthRange * i / steps);
-    }
-    if (bestWidth === 0) return null;
-    for (let step = widthRange / steps / 2; step >= 0.5; step /= 2) {
-      const current = bestWidth;
-      if (current - step >= minimumRectangleWidthMetres) tryWidth(current - step);
-      if (current + step <= maxWidth) tryWidth(current + step);
-    }
-    const endX = corner.x + corner.sx * bestWidth;
-    const endY = corner.y + corner.sy * bestHeight;
-    return {
-      left: Math.min(corner.x, endX), right: Math.max(corner.x, endX),
-      bottom: Math.min(corner.y, endY), top: Math.max(corner.y, endY),
-      roundedCorner: { x: endX, y: endY, radius: informationCornerRadiusMetres },
-    };
-  });
-}
-
-function findPotentialMapInformationAreas(points, width, height) {
-  const xs = points.map(point => point.x), ys = points.map(point => point.y);
-  const left = -width / 2, right = width / 2;
-  const bottom = -height / 2, top = height / 2;
-  const minX = Math.min(...xs), maxX = Math.max(...xs);
-  const minY = Math.min(...ys), maxY = Math.max(...ys);
-  const shifts = {
-    right: right - paperMarginMetres - maxX,
-    left: left + paperMarginMetres - minX,
-    up: top - paperMarginMetres - maxY,
-    down: bottom + paperMarginMetres - minY,
-  };
-  const mapInformationSideStrips = [
-    { left, right, bottom: Math.max(bottom, maxY + shifts.down + courseClearanceMetres), top },
-    { left: Math.max(left, maxX + shifts.left + courseClearanceMetres), right, bottom, top },
-    { left, right, bottom, top: Math.min(top, minY + shifts.up - courseClearanceMetres) },
-    { left, right: Math.min(right, minX + shifts.right - courseClearanceMetres), bottom, top },
-  ].map(strip =>
-    strip.right - strip.left >= minimumRectangleWidthMetres &&
-    strip.top - strip.bottom >= minimumRectangleHeightMetres ? strip : null);
-  const mapInformationCornerRectangles = findPotentialCornerRectangles(points, width, height, shifts);
-  const candidates = [...mapInformationSideStrips, ...mapInformationCornerRectangles];
-  // Match the side order (top, right, bottom, left) and corner order clockwise from top left.
-  const translations = [
-    [0, shifts.down], [shifts.left, 0], [0, shifts.up], [shifts.right, 0],
-    [shifts.right, shifts.down], [shifts.left, shifts.down],
-    [shifts.left, shifts.up], [shifts.right, shifts.up],
-  ];
-  const placements = [];
-  for (const [index, rectangle] of candidates.entries()) {
-    if (!rectangle) continue;
-    const radius = rectangle.roundedCorner?.radius ?? 0;
-    const area = (rectangle.right - rectangle.left) * (rectangle.top - rectangle.bottom) -
-      radius ** 2 * (1 - Math.PI / 4);
-    const distanceSquared = ((rectangle.left + rectangle.right) / 2 - left) ** 2 +
-      ((rectangle.bottom + rectangle.top) / 2 - top) ** 2;
-    placements.push({ rectangle, translation: translations[index], area, distanceSquared });
-  }
-  placements.sort((a, b) => Math.abs(a.area - b.area) <= 1e-6
-    ? a.distanceSquared - b.distanceSquared : b.area - a.area);
-  return { mapInformationSideStrips, mapInformationCornerRectangles, placements };
 }
 
 function rotateToFit(points, width, height, random) {
@@ -404,6 +205,10 @@ export function get_course(seed, csvBoulderPositions, mapSeed = 1, courseLayoutM
   if (!Number.isFinite(frameMargin) || frameMargin < 25 || frameMargin >= 1485) {
     throw new RangeError('frameMargin must fit the 25 m frame and leave space inside G3');
   }
+  const sketchLayoutMargin = courseLayoutMargin + sketchLayoutMarginAllowance;
+  if (sketchLayoutMargin + frameMargin >= a3ShortSideMetres / 2) {
+    throw new RangeError('The combined margins leave no space inside the A3 paper.');
+  }
   const title = 'Boulder Forest ' + mapSeed;
   if (typeof csvBoulderPositions !== 'string' || !isAbsolute(csvBoulderPositions) ||
       (process.platform === 'win32' && parse(csvBoulderPositions).root.length === 1)) {
@@ -418,17 +223,17 @@ export function get_course(seed, csvBoulderPositions, mapSeed = 1, courseLayoutM
   const retryRandom = randomStream(BigInt(seed) ^ 0xe7037ed1a0b428dbn);
   let sketchSeed = seed;
   while (true) {
-    const metaData = tryCoursePlacement(sketchSeed, isPortraitOrientation, random, title, courseLayoutMargin, frameMargin);
+    const metaData = tryCoursePlacement(sketchSeed, isPortraitOrientation, random, title, sketchLayoutMargin, frameMargin);
     if (metaData) {
       const coursePoints = snapCoursePoints(metaData.translatedCourseSketchPointsFinal, boulders,
-        paperWidth, paperHeight, metaData.selectedMapInformationRectangle);
-      return { coursePoints, metaData: { ...metaData, courseLayoutMargin, frameMargin, prohibitedAreaMarginsMetres, git_hash: gitHash } };
+        paperWidth - 2 * frameMargin, paperHeight - 2 * frameMargin, metaData.layoutRemovalArea, courseLayoutMargin, mapSeed, seed);
+      return { coursePoints, metaData: { ...metaData, courseLayoutMargin, sketchLayoutMargin, frameMargin, git_hash: gitHash } };
     }
     sketchSeed = retryRandom() * 2 ** 53;
   }
 }
 
-function tryCoursePlacement(seed, isPortraitOrientation, random, title, courseLayoutMargin, frameMargin) {
+function tryCoursePlacement(seed, isPortraitOrientation, random, title, sketchLayoutMargin, frameMargin) {
   const originalCourseSketch = get_course_sketch(seed);
   const { points } = originalCourseSketch;
   const meanX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
@@ -436,8 +241,8 @@ function tryCoursePlacement(seed, isPortraitOrientation, random, title, courseLa
   const originalCourseSketchPoints = points.map(({ x, y }) => ({ x: x - meanX, y: y - meanY }));
   const paperWidth = isPortraitOrientation ? a3ShortSideMetres : a3LongSideMetres;
   const paperHeight = isPortraitOrientation ? a3LongSideMetres : a3ShortSideMetres;
-  const width = paperWidth - 2 * paperMarginMetres;
-  const height = paperHeight - 2 * paperMarginMetres;
+  const width = paperWidth - 2 * (sketchLayoutMargin + frameMargin);
+  const height = paperHeight - 2 * (sketchLayoutMargin + frameMargin);
   const rotatedCourseSketchPoints = rotateToFit(originalCourseSketchPoints, width, height, random);
   if (!rotatedCourseSketchPoints) return null;
   const xs = rotatedCourseSketchPoints.map(point => point.x);
@@ -448,24 +253,18 @@ function tryCoursePlacement(seed, isPortraitOrientation, random, title, courseLa
   const translatedCourseSketchPointsTmp = rotatedCourseSketchPoints.map(({ x, y }) => ({
     x: x - centerX, y: y - centerY,
   }));
-  const { placements, ...mapInformationAreas } =
-    findPotentialMapInformationAreas(translatedCourseSketchPointsTmp, paperWidth, paperHeight);
-  // Prefer the existing largest information rectangle, then try the other valid placements.
-  for (const { translation: [dx, dy], rectangle } of placements) {
-    const translatedCourseSketchPointsFinal = translatedCourseSketchPointsTmp.map(({ x, y }) => ({
-      x: x + dx, y: y + dy,
-    }));
-    const preferred = preferredLayoutConfiguration(translatedCourseSketchPointsFinal, title, !isPortraitOrientation,
-      courseLayoutMargin, frameMargin);
-    if (!preferred) continue;
-    return {
-      courseSketch: originalCourseSketch,
-      isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints, translatedCourseSketchPointsTmp,
-      translatedCourseSketchPointsFinal,
-      ...mapInformationAreas,
-      selectedMapInformationRectangle: rectangle,
-      preferredLayoutConfiguration: preferred,
-    };
-  }
-  return null;
+  const placement = optimize_course_placement(translatedCourseSketchPointsTmp, title, !isPortraitOrientation,
+    sketchLayoutMargin, frameMargin);
+  if (!placement) return null;
+  const { preferred, candidates, layoutRemovalArea } = placement;
+  const translatedCourseSketchPointsFinal = translatedCourseSketchPointsTmp.map(({ x, y }) => ({
+    x: x + preferred.translation.x, y: y + preferred.translation.y,
+  }));
+  return {
+    courseSketch: originalCourseSketch,
+    isPortraitOrientation, originalCourseSketchPoints, rotatedCourseSketchPoints, translatedCourseSketchPointsTmp,
+    translatedCourseSketchPointsFinal, layoutRemovalArea,
+    layoutPlacementCandidates: candidates,
+    preferredLayoutConfiguration: preferred,
+  };
 }
