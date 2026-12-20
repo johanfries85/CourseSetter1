@@ -16,6 +16,8 @@ const csvPath = fileURLToPath(new URL('./tmp_files/boulders.csv', import.meta.ur
 const metadataPath = fileURLToPath(new URL('./tmp_files/boulders_metadata.json', import.meta.url));
 const coursePointsCsvPath = join(dirname(csvPath), 'course_points.csv');
 const courseMetaDataPath = join(dirname(csvPath), 'course_metadata.json');
+const courseLayoutMargin = 420;
+const frameMargin = 42;
 const previewPages = new Set([
   '/map_preview.html', '/test_get_leg_lengths.html', '/test_get_course_sketch.html', '/test_get_course.html',
   '/test_exportCourse.html',
@@ -74,7 +76,7 @@ createServer((request, response) => {
 
   try {
     if (url.pathname === '/export-course') {
-      exportCourse(seed, csvPath, metadataPath, coursePointsCsvPath, courseMetaDataPath);
+      exportCourse(seed, csvPath, metadataPath, coursePointsCsvPath, courseMetaDataPath, courseLayoutMargin, frameMargin);
       const csv = readFileSync(coursePointsCsvPath, 'utf8');
       const metaData = JSON.parse(readFileSync(courseMetaDataPath, 'utf8'));
       send(response, 200, 'application/json', JSON.stringify({ csv, metaData }));
@@ -82,7 +84,8 @@ createServer((request, response) => {
     }
     if (url.pathname === '/get-course') {
       const { generation } = JSON.parse(readFileSync(metadataPath, 'utf8'));
-      send(response, 200, 'application/json', JSON.stringify(get_course(seed, csvPath, generation?.seed ?? 1)));
+      send(response, 200, 'application/json', JSON.stringify(get_course(seed, csvPath, generation?.seed ?? 1,
+        courseLayoutMargin, frameMargin)));
       return;
     }
     if (url.pathname === '/generate-course') {

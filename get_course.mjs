@@ -17,13 +17,11 @@ const minimumRectangleHeightMetres = 740;
 const informationCornerRadiusMetres = 200;
 const minimumSnappedAngleDegrees = 75;
 const minimumSnappedLegLengthMetres = 150;
-const courseLayoutMargin = 420;
-const frameMargin = 42;
 const dispositionPriority = ['I', 'V', 'H'];
 const cornerPriority = ['TL', 'TR', 'BL', 'BR'];
 const gitHash = readGitHash();
 
-function preferredLayoutConfiguration(points, title, isLandscape) {
+function preferredLayoutConfiguration(points, title, isLandscape, courseLayoutMargin, frameMargin) {
   const results = evaluate_layout_configurations(points.map(({ x, y }) => [x, y]),
     courseLayoutMargin, title, isLandscape, frameMargin);
   return results.filter(result => result.feasible).sort((a, b) => {
@@ -395,10 +393,16 @@ function rotateToFit(points, width, height, random) {
 }
 
 // For callers without map seed provenance, use the title Boulder Forest 1.
-export function get_course(seed, csvBoulderPositions, mapSeed = 1) {
+export function get_course(seed, csvBoulderPositions, mapSeed = 1, courseLayoutMargin = 420, frameMargin = 42) {
   if (!Number.isSafeInteger(seed)) throw new TypeError('The course seed must be a safe integer.');
   if (!Number.isInteger(mapSeed) || mapSeed < 1 || mapSeed > 9999) {
     throw new RangeError('The map seed must be an integer from 1 to 9999.');
+  }
+  if (!Number.isFinite(courseLayoutMargin) || courseLayoutMargin < 0) {
+    throw new RangeError('Invalid courseLayoutMargin');
+  }
+  if (!Number.isFinite(frameMargin) || frameMargin < 25 || frameMargin >= 1485) {
+    throw new RangeError('frameMargin must fit the 25 m frame and leave space inside G3');
   }
   const title = 'Boulder Forest ' + mapSeed;
   if (typeof csvBoulderPositions !== 'string' || !isAbsolute(csvBoulderPositions) ||
@@ -414,17 +418,17 @@ export function get_course(seed, csvBoulderPositions, mapSeed = 1) {
   const retryRandom = randomStream(BigInt(seed) ^ 0xe7037ed1a0b428dbn);
   let sketchSeed = seed;
   while (true) {
-    const metaData = tryCoursePlacement(sketchSeed, isPortraitOrientation, random, title);
+    const metaData = tryCoursePlacement(sketchSeed, isPortraitOrientation, random, title, courseLayoutMargin, frameMargin);
     if (metaData) {
       const coursePoints = snapCoursePoints(metaData.translatedCourseSketchPointsFinal, boulders,
         paperWidth, paperHeight, metaData.selectedMapInformationRectangle);
-      return { coursePoints, metaData: { ...metaData, prohibitedAreaMarginsMetres, git_hash: gitHash } };
+      return { coursePoints, metaData: { ...metaData, courseLayoutMargin, frameMargin, prohibitedAreaMarginsMetres, git_hash: gitHash } };
     }
     sketchSeed = retryRandom() * 2 ** 53;
   }
 }
 
-function tryCoursePlacement(seed, isPortraitOrientation, random, title) {
+function tryCoursePlacement(seed, isPortraitOrientation, random, title, courseLayoutMargin, frameMargin) {
   const originalCourseSketch = get_course_sketch(seed);
   const { points } = originalCourseSketch;
   const meanX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
@@ -451,7 +455,8 @@ function tryCoursePlacement(seed, isPortraitOrientation, random, title) {
     const translatedCourseSketchPointsFinal = translatedCourseSketchPointsTmp.map(({ x, y }) => ({
       x: x + dx, y: y + dy,
     }));
-    const preferred = preferredLayoutConfiguration(translatedCourseSketchPointsFinal, title, !isPortraitOrientation);
+    const preferred = preferredLayoutConfiguration(translatedCourseSketchPointsFinal, title, !isPortraitOrientation,
+      courseLayoutMargin, frameMargin);
     if (!preferred) continue;
     return {
       courseSketch: originalCourseSketch,

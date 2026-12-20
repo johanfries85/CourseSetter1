@@ -3,7 +3,8 @@ import { basename, dirname, isAbsolute, join, parse } from 'node:path';
 import { get_course } from './get_course.mjs';
 
 /** Generate a course and export its snapped points and generation metadata. */
-export function exportCourse(seed, boulderPositionsCsvPath, mapMetadataPath, coursePointsCsvPath, courseMetaDataPath) {
+export function exportCourse(seed, boulderPositionsCsvPath, mapMetadataPath, coursePointsCsvPath, courseMetaDataPath,
+  courseLayoutMargin, frameMargin) {
   const paths = [boulderPositionsCsvPath, mapMetadataPath, coursePointsCsvPath, courseMetaDataPath];
   for (const path of paths) {
     if (typeof path !== 'string' || !isAbsolute(path) ||
@@ -28,7 +29,8 @@ export function exportCourse(seed, boulderPositionsCsvPath, mapMetadataPath, cou
   if (typeof mapId !== 'string' || !mapId.trim()) {
     throw new TypeError('The map metadata must contain a non-empty map_id.');
   }
-  const { coursePoints, metaData } = get_course(seed, boulderPositionsCsvPath, generation?.seed ?? 1);
+  const { coursePoints, metaData } = get_course(seed, boulderPositionsCsvPath, generation?.seed ?? 1,
+    courseLayoutMargin, frameMargin);
   const courseMetaData = { format_version: 1, map_id: mapId, course_seed: seed, ...metaData };
   const csv = ['x,y', ...coursePoints.map(({ x, y }) => `${x},${y}`), ''].join('\n');
   writeCourseFiles(destinations, [csv, JSON.stringify(courseMetaData, null, 2) + '\n']);
